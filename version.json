@@ -1,7 +1,7 @@
 {
-  "version": "3.5.7",
+  "version": "3.5.8",
   "file": "iconnect.py",
-  "sha256": "b7f24b596acf12a637b3a0f03c9d1f6f7685ba26b1bb7b499eb5549f04985b28",
-  "sig": "9ea70a6a03e9f09794a090b6d69fb3555dc0954a03d9490d43564c4e703ce741a2e9fbd29e6a8c9f7b985c92924445869a108387f10b403c6510472f2be6b908",
-  "notes": "iConnect 3.5.7 - sua loi khong kiem tra duoc ban moi (base_library.zip)"
+  "sha256": "d24fc19405b89287b9cebe1b7077ec4cb21215f9107487d5f961630013097501",
+  "sig": "d81bbc60cc18ccdf7a99d6a5c7d52bf011e8bb32347349d34dcdb7f55b592114e1a6345409e49395cce2bf1b07d96d90d6d9c4fde853750c9b3a5b93bb713b09",
+  "notes": "iConnect 3.5.8 - sau cap nhat tu mo lai va hien cua so"
 }

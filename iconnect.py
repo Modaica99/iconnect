@@ -40,7 +40,7 @@ for _m in ('encodings.idna', 'encodings.ascii', 'encodings.latin_1', 'encodings.
         pass
 
 APP = 'iConnect'
-APP_VERSION = '3.5.7'
+APP_VERSION = '3.5.8'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -1129,7 +1129,7 @@ class Updater:
 
 
 def relaunch(args):
-    """Mở lại iConnect sau ~3 giây (để tiến trình cũ thoát và dọn xong thư mục tạm _MEI của PyInstaller)."""
+    """Mở lại iConnect; bản mới dùng thư mục tạm _MEI riêng (không dùng chung với bản cũ)."""
     env = dict(os.environ)
     env.pop('_MEIPASS2', None)
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
@@ -1141,9 +1141,8 @@ def relaunch(args):
         if os.path.exists(pyw):
             exe = pyw
         cmd = [exe, os.path.abspath(__file__)] + list(args)
-    line = 'ping -n 4 127.0.0.1 >nul & ' + ' '.join('"%s"' % c for c in cmd)
-    subprocess.Popen(['cmd.exe', '/c', line], creationflags=0x08000000 | 0x00000008 | 0x00000200,
-                     close_fds=True, env=env)
+    # Mở thẳng bản mới (không qua cmd). Bản mới tự chờ bản cũ thoát hẳn nhờ cơ chế "chỉ một bản" (single_instance).
+    subprocess.Popen(cmd, creationflags=0x00000008 | 0x00000200, close_fds=True, env=env)
 
 
 # ----------------------------------------------------------------------------
@@ -5123,10 +5122,11 @@ def main():
     threading.Thread(target=update_worker, daemon=True).start()
     if updated:
         log('Đã cập nhật lên phiên bản %s' % APP_VERSION)
+        root.after(800, lambda: (show_window(), toast('Đã cập nhật lên iConnect %s' % APP_VERSION, 'ok', 6000)))
     if not cfg.get('shortcut_done'):
         root.after(3000, lambda: make_shortcuts_async(False))
     if (auto or autostart.get()) and pw.get().strip():
-        if auto:
+        if auto and not updated:       # vừa cập nhật xong thì luôn hiện cửa sổ để người dùng thấy
             if state['tray'] and state['tray'].ok:
                 root.withdraw()
             else:
