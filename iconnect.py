@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.5.4'
+APP_VERSION = '3.5.5'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -1120,6 +1120,10 @@ class Updater:
 
 
 def relaunch(args):
+    """Mở lại iConnect sau ~3 giây (để tiến trình cũ thoát và dọn xong thư mục tạm _MEI của PyInstaller)."""
+    env = dict(os.environ)
+    env.pop('_MEIPASS2', None)
+    env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
     if getattr(sys, 'frozen', False):
         cmd = [sys.executable] + list(args)
     else:
@@ -1128,7 +1132,9 @@ def relaunch(args):
         if os.path.exists(pyw):
             exe = pyw
         cmd = [exe, os.path.abspath(__file__)] + list(args)
-    subprocess.Popen(cmd, creationflags=0x00000008 | 0x00000200, close_fds=True)
+    line = 'ping -n 4 127.0.0.1 >nul & ' + ' '.join('"%s"' % c for c in cmd)
+    subprocess.Popen(['cmd.exe', '/c', line], creationflags=0x08000000 | 0x00000008 | 0x00000200,
+                     close_fds=True, env=env)
 
 
 # ----------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 {
-  "version": "3.5.4",
+  "version": "3.5.5",
   "file": "iconnect.py",
-  "sha256": "c1d91fe53d571f6261d8223eb6e8b53be49bbd8cd53ba524f55ce2cb69e6582a",
-  "sig": "f161e5916f91c3c58aebf696b2de3064cd9e1052cddf3e26eea78080867c6004a9e8a8f1c35c6e38f92aa5ae3905cd93c40930b908fdec08372e38c569e8e007",
-  "notes": "iConnect 3.5.4 - xem man hinh toan man hinh va dieu khien, chuot 2 chieu, may dang chon"
+  "sha256": "80541a4b681bbbe0e42e1df30ed3b320fbbe501beaab6e049b84691c50afee86",
+  "sig": "92de4cb8e957e72ff6bb9052a81892596ae0d33ac5d49ce30b513c6b32e853ead35d723e9328de696433a2c4376559e631d46065d48c46f1b28a927f90846a0e",
+  "notes": "iConnect 3.5.5 - sua loi MEI khi tu khoi dong lai"
 }
