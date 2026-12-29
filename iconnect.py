@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.5.2'
+APP_VERSION = '3.5.3'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -1679,6 +1679,11 @@ class Controller:
         self._fs = (0.0, False)
         self.notify = None           # hàm(msg, kind) để hiện thông báo trên giao diện
         self.on_note = None          # hàm(tên máy, nội dung) khi nhận tin nhắn
+        self.rev_info = None         # máy PC đang dùng chuột/phím CỦA NÓ để điều khiển máy chính
+        self.rev_t = 0.0
+        self.rev_last = 0.0
+        self.rev_keys = {}
+        self.rev_btn = set()
         self.web = PhoneWeb(pw, log, self._clip_text, lambda t: self.clip.got_text(t))
         self.web.rc = self.phone_rc
         self._mcb = HOOKPROC(self._mouse_cb)
@@ -1800,10 +1805,89 @@ class Controller:
             self.log('Máy PC %s đã kết nối' % addr[0])
             self._refresh_status()
 
+    # --- máy PC dùng chuột/phím cắm trực tiếp vào nó để điều khiển máy chính ---
+    def _rev_begin(self, info, yratio):
+        if self.remote or self.locked or self.present or self.rev_info:
+            info.peer.post({'t': 'rdeny'})
+            return
+        self.vx, self.vy, self.vw, self.vh = vscreen()
+        sd = self.side_of(info) or 'right'
+        x = self.vx + self.vw - EDGE_INSET if sd == 'right' else self.vx + EDGE_INSET
+        set_cursor(x, self.vy + int(max(0.0, min(1.0, float(yratio))) * (self.vh - 1)))
+        self.rev_info = info
+        self.rev_t = self.rev_last = time.time()
+        self.rev_keys = {}
+        self.rev_btn = set()
+        self.status('%s đang điều khiển máy chính' % info.name, 'ctl')
+        if self.notify:
+            try:
+                self.notify('%s đang dùng chuột/bàn phím của nó để điều khiển máy chính' % info.name, 'info')
+            except Exception:
+                pass
+
+    def _rev_release(self):
+        for vk, (sc, ex) in list(self.rev_keys.items()):
+            try:
+                inject_key(vk, sc, ex, False)
+            except Exception:
+                pass
+        for b in list(self.rev_btn):
+            try:
+                inject_mouse(BTN_FLAGS[b][1], BTN_FLAGS[b][2])
+            except Exception:
+                pass
+        self.rev_keys = {}
+        self.rev_btn = set()
+
+    def _rev_stop(self, info, notify=True, yratio=None):
+        self._rev_release()
+        self.rev_info = None
+        if notify and info and not info.peer.closed:
+            info.peer.post({'t': 'rback', 'y': 0.5 if yratio is None else yratio})
+        self._refresh_status()
+
+    def _rev_input(self, info, hdr):
+        t = hdr.get('t')
+        self.rev_last = time.time()
+        if t == 'rm':
+            vx, vy, vw, vh = vscreen()
+            x, y = cursor_pos()
+            nx, ny = x + int(hdr['dx']), y + int(hdr['dy'])
+            sd = self.side_of(info) or 'right'
+            if time.time() - self.rev_t > 0.4 and \
+               ((sd == 'right' and nx > vx + vw - 1 and hdr['dx'] > 0) or (sd == 'left' and nx < vx and hdr['dx'] < 0)):
+                self._rev_stop(info, True, (y - vy) / float(max(1, vh)))
+                return
+            set_cursor(min(max(nx, vx), vx + vw - 1), min(max(ny, vy), vy + vh - 1))
+        elif t == 'rb':
+            b = hdr['b']
+            if b in BTN_FLAGS:
+                dn, up, data = BTN_FLAGS[b]
+                if hdr['d']:
+                    inject_mouse(dn, data)
+                    self.rev_btn.add(b)
+                else:
+                    inject_mouse(up, data)
+                    self.rev_btn.discard(b)
+        elif t == 'rw':
+            if 'v' in hdr:
+                inject_mouse(0x0800, hdr['v'])
+            if 'h' in hdr:
+                inject_mouse(0x1000, hdr['h'])
+        elif t == 'rk':
+            vk, sc, ex = hdr['vk'], hdr['sc'], hdr['ex']
+            if hdr['d']:
+                self.rev_keys[vk] = (sc, ex)
+            else:
+                self.rev_keys.pop(vk, None)
+            inject_key(vk, sc, ex, bool(hdr['d']))
+
     def _on_close(self, peer):
         info = next((i for i in self.peers if i.peer is peer), None)
         if not info:
             return
+        if info is self.rev_info:
+            self._rev_stop(info, notify=False)
         was_cur = (self.cur is info)
         self.peers.remove(info)
         self.files.abort_peer(peer)
@@ -1824,6 +1908,16 @@ class Controller:
             info.apps = [str(c)[:40] for c in (hdr.get('apps') or [])][:20]
             self.log('Máy PC "%s" (%s) sẵn sàng' % (info.name, info.ip))
             self._refresh_status()
+            sd = self.side_of(info)
+            if sd:   # cho máy PC biết mép nào của nó quay về máy chính
+                info.peer.post({'t': 'edge', 'e': 'left' if sd == 'right' else 'right'})
+        elif t == 'rbeg':
+            self._rev_begin(info, hdr.get('y', 0.5))
+        elif t in ('rm', 'rb', 'rw', 'rk') and self.rev_info is info:
+            self._rev_input(info, hdr)
+        elif t == 'rend':
+            if self.rev_info is info:
+                self._rev_stop(info, notify=False)
         elif t == 'back':
             if self.cur is info:
                 self.leave_remote(hdr.get('y', 0.5), notify=False)
@@ -2071,6 +2165,8 @@ class Controller:
         try:
             if nCode == 0:
                 ms = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+                if self.rev_info and time.time() - self.rev_last > 3.0:
+                    self._rev_stop(self.rev_info, notify=True)
                 if not (ms.flags & 1):
                     if self.remote:
                         info = self.cur
@@ -2080,7 +2176,8 @@ class Controller:
                         else:
                             self._remote_mouse(info.peer, wParam, ms)
                             return 1
-                    elif wParam == WM_MOUSEMOVE and self.edge and self.peers and not self.locked and not self.present:
+                    elif wParam == WM_MOUSEMOVE and self.edge and self.peers and not self.locked and not self.present \
+                            and not self.rev_info:
                         x, y = ms.pt.x, ms.pt.y
                         hit = None
                         if x >= self.vx + self.vw - 1:
@@ -2186,6 +2283,19 @@ class Agent:
         self.cast_gen = 0
         self.cast_prev = None
         self.cast_frame = None
+        # chuột/phím cắm trực tiếp vào máy này điều khiển được máy chính (đưa chuột chạm mép về phía máy chính)
+        self.rev_enabled = True
+        self.main_edge = None        # 'left' / 'right': mép màn hình máy này quay về máy chính
+        self.rev = False
+        self.rev_since = 0.0
+        self.rev_wait = 0.0
+        self._redge = (False, 0.0)
+        self.rheld = set()
+        self.hook_tid = None
+        self.cx = self.cy = 0
+        if IS_WIN:
+            self._mcb = HOOKPROC(self._mouse_cb)
+            self._kcb = HOOKPROC(self._kbd_cb)
 
     def status(self, msg, lv='wait'):
         self.status_cb(msg, lv)
@@ -2210,12 +2320,129 @@ class Agent:
     def start(self):
         self.running = True
         threading.Thread(target=self._run, daemon=True).start()
+        if IS_WIN:
+            threading.Thread(target=self._hook_thread, daemon=True).start()
 
     def stop(self):
         self.running = False
         self.share_gen += 1
+        self.rev = False
         if self.peer:
             self.peer.close()
+        if self.hook_tid:
+            user32.PostThreadMessageW(self.hook_tid, 0x12, 0, 0)
+
+    # --- chuột/phím của máy này điều khiển máy chính ---
+    def _hook_thread(self):
+        self.hook_tid = kernel32.GetCurrentThreadId()
+        hmod = kernel32.GetModuleHandleW(None)
+        mh = user32.SetWindowsHookExW(WH_MOUSE_LL, self._mcb, hmod, 0)
+        kh = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._kcb, hmod, 0)
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+        if mh:
+            user32.UnhookWindowsHookEx(mh)
+        if kh:
+            user32.UnhookWindowsHookEx(kh)
+
+    def _rev_begin(self, yratio):
+        peer = self.peer
+        if not peer or peer.closed:
+            return
+        pw_, ph_ = primary_size()
+        self.cx, self.cy = pw_ // 2, ph_ // 2
+        self.rheld.clear()
+        self.rev = True
+        self.rev_since = time.time()
+        peer.post({'t': 'rbeg', 'y': max(0.0, min(1.0, yratio))})
+        set_cursor(self.cx, self.cy)
+        self.status('Đang điều khiển MÁY CHÍNH bằng chuột/bàn phím của máy này', 'ctl')
+
+    def _rev_end(self, yratio=None, notify=False):
+        if not self.rev:
+            return
+        self.rev = False
+        peer = self.peer
+        if notify and peer and not peer.closed:
+            peer.post({'t': 'rend'})
+        vx, vy, vw, vh = vscreen()
+        if yratio is None:
+            set_cursor(vx + vw // 2, vy + vh // 2)
+        else:
+            x = vx + EDGE_INSET if self.main_edge == 'left' else vx + vw - EDGE_INSET
+            set_cursor(x, vy + int(max(0.0, min(1.0, yratio)) * (vh - 1)))
+        if self.peer:
+            self.status('Đã kết nối máy chính (%s)' % self.host, 'ok')
+
+    def _mouse_cb(self, nCode, wParam, lParam):
+        try:
+            if nCode == 0:
+                ms = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+                if not (ms.flags & 1):
+                    peer = self.peer
+                    if self.rev:
+                        if not peer or peer.closed:
+                            self.rev = False
+                        else:
+                            w = wParam
+                            if w == WM_MOUSEMOVE:
+                                dx, dy = ms.pt.x - self.cx, ms.pt.y - self.cy
+                                if dx or dy:
+                                    peer.post({'t': 'rm', 'dx': dx, 'dy': dy})
+                                    set_cursor(self.cx, self.cy)
+                            elif w in BTN_MSG:
+                                b, d = BTN_MSG[w]
+                                peer.post({'t': 'rb', 'b': b, 'd': d})
+                            elif w in (WM_XBUTTONDOWN, WM_XBUTTONUP):
+                                which = (ms.mouseData >> 16) & 0xFFFF
+                                peer.post({'t': 'rb', 'b': 'x1' if which == 1 else 'x2',
+                                           'd': 1 if w == WM_XBUTTONDOWN else 0})
+                            elif w in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL):
+                                delta = ctypes.c_short((ms.mouseData >> 16) & 0xFFFF).value
+                                peer.post({'t': 'rw', 'h' if w == WM_MOUSEHWHEEL else 'v': delta})
+                            return 1
+                    elif (wParam == WM_MOUSEMOVE and self.rev_enabled and self.main_edge and peer
+                          and not peer.closed and not self.active and time.time() > self.rev_wait):
+                        vx, vy, vw, vh = vscreen()
+                        x, y = ms.pt.x, ms.pt.y
+                        hit = (x <= vx) if self.main_edge == 'left' else (x >= vx + vw - 1)
+                        if not hit:
+                            self._redge = (False, 0.0)
+                        else:
+                            if not self._redge[0]:
+                                self._redge = (True, time.time())
+                            elif time.time() - self._redge[1] >= 0.25:
+                                self._redge = (False, 0.0)
+                                self._rev_begin((y - vy) / float(max(1, vh)))
+                                return 1
+        except Exception:
+            pass
+        return user32.CallNextHookEx(None, nCode, wParam, lParam)
+
+    def _kbd_cb(self, nCode, wParam, lParam):
+        try:
+            if nCode == 0 and self.rev:
+                kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+                if not (kb.flags & 0x10):
+                    down = wParam in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                    vk = kb.vkCode
+                    if down:
+                        self.rheld.add(vk)
+                    else:
+                        self.rheld.discard(vk)
+                    peer = self.peer
+                    if vk == 0x7B and down and {0xA2, 0xA3, 0x11} & self.rheld and {0xA4, 0xA5, 0x12} & self.rheld:
+                        self._rev_end(None, notify=True)    # Ctrl+Alt+F12: về máy này
+                        return 1
+                    if peer and not peer.closed:
+                        peer.post({'t': 'rk', 'vk': vk, 'sc': kb.scanCode,
+                                   'ex': 1 if kb.flags & 1 else 0, 'd': 1 if down else 0})
+                        return 1
+        except Exception:
+            pass
+        return user32.CallNextHookEx(None, nCode, wParam, lParam)
 
     def _run(self):
         last_err = None
@@ -2292,6 +2519,8 @@ class Agent:
             self.peer = None
             self.share_gen += 1
             self.cast_on = False
+            self.rev = False
+            self.main_edge = None
             self._deactivate()
             self.files.abort_peer(peer)
             if self.running:
@@ -2316,6 +2545,8 @@ class Agent:
     def on_msg(self, hdr, payload):
         t = hdr.get('t')
         if t == 'enter':
+            if self.rev:
+                self._rev_end(None)
             self.side = hdr.get('side') or 'right'
             vx, vy, vw, vh = vscreen()
             y = vy + int(max(0.0, min(1.0, hdr.get('y', 0.5))) * (vh - 1))
@@ -2326,6 +2557,14 @@ class Agent:
         elif t == 'leave':
             self._deactivate()
             self.status('Đã kết nối máy chính (%s)' % self.host, 'ok')
+        elif t == 'edge':
+            self.main_edge = hdr.get('e') if hdr.get('e') in ('left', 'right') else None
+        elif t == 'rback':
+            self._rev_end(hdr.get('y', 0.5))
+        elif t == 'rdeny':
+            if self.rev:
+                self._rev_end(None)
+                self.rev_wait = time.time() + 2.0
         elif t == 'clip':
             self.clip.got_text(hdr.get('text'))
         elif t == 'vs':
@@ -3335,6 +3574,7 @@ def main():
     delay = tk.IntVar(value=int(cfg.get('delay', 0)))
     pause_fs = tk.BooleanVar(value=cfg.get('pause_fs', True))
     keep_awake = tk.BooleanVar(value=cfg.get('keep_awake', True))
+    rev_on = tk.BooleanVar(value=cfg.get('rev_on', True))
     hist_on = tk.BooleanVar(value=cfg.get('hist_on', True))
     cmds_text = cfg.get('cmds_text', 'Mở trình duyệt | https://www.google.com\nThư mục Tài liệu | %USERPROFILE%\\Documents')
     if not cfg.get('startup_init'):
@@ -3369,7 +3609,7 @@ def main():
     def save_opts(*a):
         try:
             cfg.update(corner=int(corner.get()), delay=int(delay.get()), pause_fs=pause_fs.get(),
-                       keep_awake=keep_awake.get(), hist_on=hist_on.get(), edge=edge.get(), side=side.get())
+                       keep_awake=keep_awake.get(), rev_on=rev_on.get(), hist_on=hist_on.get(), edge=edge.get(), side=side.get())
         except Exception:
             return
         save_cfg(cfg)
@@ -3383,10 +3623,11 @@ def main():
                 eng.edge = edge.get()
             elif isinstance(eng, Agent):
                 eng.keep_awake = bool(keep_awake.get())
+                eng.rev_enabled = bool(rev_on.get())
         except Exception:
             pass
 
-    for v in (corner, delay, pause_fs, keep_awake, hist_on, edge):
+    for v in (corner, delay, pause_fs, keep_awake, rev_on, hist_on, edge):
         v.trace_add('write', save_opts)
 
     # ================= các hàm logic =================
@@ -3667,6 +3908,7 @@ def main():
             eng.cmds = parse_cmds(cfg.get('cmds_text', cmds_text))
             eng.apps = parse_apps(cfg.get('apps_text', DEFAULT_APPS))
             eng.on_note = on_note
+            eng.rev_enabled = bool(rev_on.get())
 
             def remember(ip):
                 if cfg.get('host_last') != ip:
@@ -4403,6 +4645,7 @@ def main():
         lbl(lopts, 'Địa chỉ IP máy chính (để TRỐNG = tự động tìm trong mạng)').pack(fill='x', pady=(10, 0))
         entry(lopts, host, width=28).pack(anchor='w', pady=(4, 0), ipady=4)
         check(lopts, 'Giữ máy không tắt màn hình, không ngủ khi đang kết nối', keep_awake).pack(fill='x', pady=(8, 0))
+        check(lopts, 'Cho phép chuột/bàn phím cắm vào máy này điều khiển cả máy chính (đưa chuột chạm mép quay về máy chính; Ctrl+Alt+F12 để về)', rev_on).pack(fill='x', pady=(4, 0))
         c2 = card(f, 'Lệnh mở nhanh (dành cho máy PC được điều khiển)',
                   'Mỗi dòng: Tên nút | đường dẫn hoặc địa chỉ web. Máy chính chỉ chọn được các dòng này, không gõ lệnh tùy ý.')
         W['cmds_box'] = tk.Text(c2.body, height=5, font=t.f_norm, relief='solid', bd=1, bg=t.SURFACE2, fg=t.TEXT,

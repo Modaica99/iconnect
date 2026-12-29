@@ -1,7 +1,7 @@
 {
-  "version": "3.5.2",
+  "version": "3.5.3",
   "file": "iconnect.py",
-  "sha256": "c436a50699dba95deafcb38ff324cc0ad564a560f1b916347a5c5a5c4daf3043",
-  "sig": "7aec58ab152995ce3dbd757ecff97f3b15d4cd6d3f0bac57140edf3c5ca3c68bb239ee33eeeae91188b1c28587d2194f434fcc8999b416a072a568421fc93102",
-  "notes": "iConnect 3.5.2 - mot nut kiem tra va cap nhat"
+  "sha256": "893aa49b4f3b1be7604aa8310bfcd7461b66d704f0bc637435c0e4386a4f7f46",
+  "sig": "86c0af35771de3f02515ef9277a987b261cc684e8156833491b753538bb090e97a55f461ef1e572307e450e480aade5dcf56480ca86138271f182a004566cd08",
+  "notes": "iConnect 3.5.3 - chuot phim may phu dieu khien duoc may chinh"
 }
