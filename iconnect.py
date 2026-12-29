@@ -40,7 +40,7 @@ for _m in ('encodings.idna', 'encodings.ascii', 'encodings.latin_1', 'encodings.
         pass
 
 APP = 'iConnect'
-APP_VERSION = '3.5.8'
+APP_VERSION = '3.5.9'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -2902,6 +2902,66 @@ if IS_WIN:
     user32.PostQuitMessage.argtypes = [ctypes.c_int]
 
 
+STATUS_COLORS = {'ok': (34, 197, 94), 'ctl': (168, 85, 247), 'wait': (245, 158, 11), 'err': (239, 68, 68),
+                 'idle': (148, 163, 184)}
+_status_icons = {}
+
+
+def make_status_icon(level, size=32):
+    """Vẽ biểu tượng khay: nền xanh iConnect + chấm màu trạng thái (xanh lá = đã kết nối, tím = đang điều khiển,
+    cam = đang tìm, đỏ = lỗi, xám = chưa chạy). Vẽ bằng điểm ảnh, không cần thư viện."""
+    if level in _status_icons:
+        return _status_icons[level]
+    import math
+    col = STATUS_COLORS.get(level, STATUS_COLORS['idle'])
+    n = size
+    px = bytearray(n * n * 4)
+
+    def put(x, y, rgb, a=255):
+        i = ((n - 1 - y) * n + x) * 4          # ảnh DIB lưu từ dưới lên
+        px[i], px[i + 1], px[i + 2], px[i + 3] = rgb[2], rgb[1], rgb[0], a
+    r = n * 0.19
+    for y in range(n):
+        for x in range(n):
+            dx = max(abs(x - (n - 1) / 2.0) - ((n - 1) / 2.0 - r), 0)
+            dy = max(abs(y - (n - 1) / 2.0) - ((n - 1) / 2.0 - r), 0)
+            if math.hypot(dx, dy) <= r:
+                put(x, y, (30, 64, 175))
+    cx = cy = (n - 1) / 2.0 - n * 0.06
+    for y in range(n):                          # vòng tròn trắng (biểu tượng kết nối)
+        for x in range(n):
+            d = math.hypot(x - cx, y - cy)
+            if n * 0.20 <= d <= n * 0.29:
+                put(x, y, (255, 255, 255))
+            elif d <= n * 0.09:
+                put(x, y, (255, 255, 255))
+    bx = by = n * 0.72                          # chấm trạng thái, viền trắng
+    for y in range(n):
+        for x in range(n):
+            d = math.hypot(x - bx, y - by)
+            if d <= n * 0.30:
+                put(x, y, (255, 255, 255))
+            if d <= n * 0.23:
+                put(x, y, col)
+
+    class ICONINFO(ctypes.Structure):
+        _fields_ = [('fIcon', wintypes.BOOL), ('xHotspot', wintypes.DWORD), ('yHotspot', wintypes.DWORD),
+                    ('hbmMask', VP), ('hbmColor', VP)]
+    gdi32.CreateBitmap.restype = VP
+    gdi32.CreateBitmap.argtypes = [ctypes.c_int, ctypes.c_int, UINT, UINT, ctypes.c_void_p]
+    user32.CreateIconIndirect.restype = VP
+    buf = (ctypes.c_ubyte * len(px)).from_buffer(px)
+    color = gdi32.CreateBitmap(n, n, 1, 32, buf)
+    mask = gdi32.CreateBitmap(n, n, 1, 1, None)
+    ii = ICONINFO(True, 0, 0, mask, color)
+    hic = user32.CreateIconIndirect(ctypes.byref(ii))
+    gdi32.DeleteObject(color)
+    gdi32.DeleteObject(mask)
+    if hic:
+        _status_icons[level] = hic
+    return hic
+
+
 class Tray:
     """Biểu tượng ở khay hệ thống (góc phải thanh tác vụ). Nhấp đúp để mở, chuột phải để chọn."""
     WM_TRAY = 0x0400 + 1
@@ -2967,6 +3027,21 @@ class Tray:
             self.ok = False
         finally:
             self._ready.set()
+
+    def set_state(self, tip, level):
+        """Đổi chú thích và màu chấm trạng thái của biểu tượng khay."""
+        if not (self.ok and getattr(self, 'nid', None)):
+            return
+        try:
+            self.nid.szTip = tip[:120]
+            hic = make_status_icon(level) if level != getattr(self, '_lv', None) else None
+            if hic:
+                self.nid.hIcon = hic
+                self._lv = level
+            self.nid.uFlags = 7
+            shell32.Shell_NotifyIconW(1, ctypes.byref(self.nid))
+        except Exception:
+            pass
 
     def _menu(self, hwnd):
         m = user32.CreatePopupMenu()
@@ -3977,11 +4052,11 @@ def main():
         state['msg'] = msg
         tr = state['tray']
         if tr and tr.ok:
-            try:
-                tr.nid.szTip = ('iConnect - ' + msg)[:120]
-                shell32.Shell_NotifyIconW(1, ctypes.byref(tr.nid))
-            except Exception:
-                pass
+            tr.set_state('iConnect - ' + msg, lv)
+        try:
+            root.title('iConnect - ' + msg)
+        except Exception:
+            pass
         if lv == 'ok' and state.get('last_lv') != 'ok' and root.state() != 'withdrawn':
             toast(msg, 'ok')
         if lv == 'err' and state.get('last_lv') != 'err':
