@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.4.1'
+APP_VERSION = '3.4.2'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -49,6 +49,7 @@ VIEW_WIDTH = 960
 WEB_PORT = 52527
 AUTHOR = 'Nguyễn Đình Ngân - Giáo viên Tin học - Trường THCS Bắc Từ Liêm'
 AUTHOR_PHONE = '0375470786'
+DEFAULT_UPDATE_URL = 'https://github.com/Modaica99/iconnect'
 AUTHOR_HTML = 'iConnect · Tác giả: %s · ĐT: %s' % (AUTHOR, AUTHOR_PHONE)
 
 # ----------------------------------------------------------------------------
@@ -1011,15 +1012,22 @@ def parse_ver(v):
 
 
 def normalize_update_url(url):
-    """Nhận 'https://github.com/user/repo', 'user/repo' hoặc địa chỉ https đầy đủ; trả về địa chỉ gốc có dấu /."""
-    url = (url or '').strip()
+    """Nhận mọi dạng địa chỉ kho GitHub (trang kho, /tree/main, /blob/main/tệp, raw, 'user/repo'...)
+    và trả về địa chỉ gốc kết thúc bằng dấu /."""
+    url = (url or '').strip().strip('"\'')
     if not url:
         return ''
-    m = re.match(r'^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/([\w./-]+))?/?$', url)
+    m = re.match(r'^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(?:tree|blob)/([^/?#]+)(?:/[^?#]*)?)?(?:[/?#].*)?$', url)
     if not m and re.match(r'^[\w.-]+/[\w.-]+$', url):
         m = re.match(r'^([\w.-]+)/([\w.-]+)()$', url)
     if m:
         return 'https://raw.githubusercontent.com/%s/%s/%s/' % (m.group(1), m.group(2), m.group(3) or 'main')
+    m = re.match(r'^(?:https?://)?raw\.githubusercontent\.com/([\w.-]+)/([\w.-]+)/([^/?#]+)(?:/.*)?$', url)
+    if m:
+        return 'https://raw.githubusercontent.com/%s/%s/%s/' % m.groups()
+    url = url.split('?')[0].split('#')[0]
+    if re.search(r'/[^/]+\.(py|json)$', url):
+        url = url.rsplit('/', 1)[0]
     return url if url.endswith('/') else url + '/'
 
 
@@ -1046,8 +1054,14 @@ class Updater:
             raise ValueError('địa chỉ cập nhật phải bắt đầu bằng https://')
         req = urllib.request.Request(url, headers={'User-Agent': 'iConnect/' + APP_VERSION,
                                                    'Cache-Control': 'no-cache'})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            data = r.read(limit + 1)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read(limit + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise ValueError('không tìm thấy %s (lỗi 404). Hãy kiểm tra địa chỉ kho GitHub, '
+                                 'ví dụ https://github.com/Modaica99/iconnect' % url)
+            raise
         if len(data) > limit:
             raise ValueError('tệp tải về quá lớn')
         return data
@@ -3173,6 +3187,9 @@ def main():
     startup = tk.BooleanVar(value=get_startup())
     autostart = tk.BooleanVar(value=cfg.get('autostart', True))
     auto_upd = tk.BooleanVar(value=cfg.get('auto_update', True))
+    if not cfg.get('update_url', '').strip():
+        cfg['update_url'] = DEFAULT_UPDATE_URL
+        save_cfg(cfg)
     upd_url = tk.StringVar(value=cfg.get('update_url', ''))
     upd_var = tk.StringVar(value='Phiên bản %s' % APP_VERSION)
     showpw = tk.BooleanVar(value=False)

@@ -1,7 +1,7 @@
 {
-  "version": "3.4.1",
+  "version": "3.4.2",
   "file": "iconnect.py",
-  "sha256": "e02b5d00439af9b000a3989cc47ab27be235dad3ae046860f086e84413a5fd05",
-  "sig": "4fcfc783a1490af4f26a8d8e368eddb1a8467f7ed8cbaa7d1b9fee68b3afaf32cb495f64e9d5bad212572f12f3f5efe503496de838b8ac3af4f4522ba862f906",
-  "notes": "iConnect 3.4.1 - hien ten tac gia va SDT o moi trang"
+  "sha256": "f8deee0be96331a3c2bbdf6ccd15aa10307f2d41b17908cef2a388f6175b3c8e",
+  "sig": "a40cfab80f34f3f6f598ce3260b9ce3268267a386b88aee2e4c4bbd5303f1d8cb778b6e08fb7c03171185285921196c1ff1858d38eab0b67e2371fc9b1c6d000",
+  "notes": "iConnect 3.4.2 - sua dia chi cap nhat 404, mac dinh GitHub"
 }
