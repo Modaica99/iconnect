@@ -1,7 +1,7 @@
 {
-  "version": "3.5.9",
+  "version": "3.5.10",
   "file": "iconnect.py",
-  "sha256": "3fb5a496a53dd8a6581f5ae6f10b8e0a6969a5419d58c95bffabf168fc285493",
-  "sig": "28c7965e1d658f8c67213daaa90dbf63a7bd5172c304791946b111b62b973086e0f4c7542aef1e902e1f0433b71ba74cc7ef0a0af5a00b323973b79853b87b0d",
-  "notes": "iConnect 3.5.9 - bieu tuong khay doi mau theo trang thai ket noi"
+  "sha256": "c9698a2ab7311ff3627d75168e20ed9ffc414ea49b152af65b7c51040d6fa239",
+  "sig": "4667825f6419b3b50fd8fb5502f0a8503200978e05f9bbed5692bfb71e48d012d8f08850a6d6b1dfb58cf980872045b1d12d5ee06efcda9d1aa351d92a3c850e",
+  "notes": "iConnect 3.5.10 - mo lai sau cap nhat 2 cach, ghi nhat ky loi"
 }

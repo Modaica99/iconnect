@@ -40,7 +40,7 @@ for _m in ('encodings.idna', 'encodings.ascii', 'encodings.latin_1', 'encodings.
         pass
 
 APP = 'iConnect'
-APP_VERSION = '3.5.9'
+APP_VERSION = '3.5.10'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -1045,6 +1045,20 @@ def app_data_dir():
     return os.path.join(os.environ.get('LOCALAPPDATA') or HOME, 'iConnect')
 
 
+def app_log(msg):
+    """Ghi nhật ký ra %LOCALAPPDATA%\\iConnect\\iconnect.log để tìm lỗi khi ứng dụng không tự mở lại."""
+    try:
+        d = app_data_dir()
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, 'iconnect.log')
+        if os.path.exists(p) and os.path.getsize(p) > 200000:
+            os.replace(p, p + '.old')
+        with open(p, 'a', encoding='utf-8') as f:
+            f.write('%s [%s pid=%s] %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), APP_VERSION, os.getpid(), msg))
+    except Exception:
+        pass
+
+
 def override_path():
     return os.path.join(app_data_dir(), 'app', 'iconnect.py')
 
@@ -1129,9 +1143,12 @@ class Updater:
 
 
 def relaunch(args):
-    """Mở lại iConnect; bản mới dùng thư mục tạm _MEI riêng (không dùng chung với bản cũ)."""
+    """Mở lại iConnect sau khi cập nhật. Dùng 2 cách cùng lúc cho chắc; bản nào mở trước thì bản kia tự thoát
+    (cơ chế "chỉ một bản"). Bản mới dùng thư mục tạm _MEI riêng, không dùng chung với bản cũ."""
     env = dict(os.environ)
-    env.pop('_MEIPASS2', None)
+    for k in list(env):
+        if k == '_MEIPASS2' or k.startswith('_PYI_'):
+            env.pop(k, None)
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
     if getattr(sys, 'frozen', False):
         cmd = [sys.executable] + list(args)
@@ -1141,8 +1158,21 @@ def relaunch(args):
         if os.path.exists(pyw):
             exe = pyw
         cmd = [exe, os.path.abspath(__file__)] + list(args)
-    # Mở thẳng bản mới (không qua cmd). Bản mới tự chờ bản cũ thoát hẳn nhờ cơ chế "chỉ một bản" (single_instance).
-    subprocess.Popen(cmd, creationflags=0x00000008 | 0x00000200, close_fds=True, env=env)
+    app_log('relaunch: %s' % cmd)
+    ok = False
+    try:   # cách 1: mở thẳng bản mới (bản mới tự chờ bản cũ thoát nhờ single_instance)
+        subprocess.Popen(cmd, creationflags=0x00000008 | 0x00000200, close_fds=True, env=env)
+        ok = True
+    except Exception as e:
+        app_log('relaunch cach 1 loi: %s' % e)
+    try:   # cách 2 (dự phòng): chờ vài giây rồi mở qua cmd/start
+        line = 'ping -n 8 127.0.0.1 >nul & start "" ' + ' '.join('"%s"' % c for c in cmd)
+        subprocess.Popen(line, shell=True, creationflags=0x08000000, close_fds=True, env=env)
+        ok = True
+    except Exception as e:
+        app_log('relaunch cach 2 loi: %s' % e)
+    if not ok:
+        raise RuntimeError('không mở lại được iConnect')
 
 
 # ----------------------------------------------------------------------------
@@ -3720,12 +3750,26 @@ def _show_event_thread(state, ui_q):
 
 
 def main():
+    app_log('khoi dong argv=%s frozen=%s' % (sys.argv[1:], getattr(sys, 'frozen', False)))
+    try:
+        _main_impl()
+        app_log('thoat binh thuong')
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        app_log('LOI:\n' + traceback.format_exc())
+        raise
+
+
+def _main_impl():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     from collections import deque
 
     auto = '--auto' in sys.argv
     if IS_WIN and not single_instance():
+        app_log('da co ban khac dang chay, thoat')
         return
     if IS_WIN:
         try:
@@ -4641,6 +4685,7 @@ def main():
             return
         try:
             ver = u.apply()
+            app_log('da cai ban %s, chuan bi mo lai' % ver)
         except Exception as e:
             log('Không cài được bản mới: %s' % e)
             u.pending = None
