@@ -1,7 +1,7 @@
 {
-  "version": "3.5.1",
+  "version": "3.5.2",
   "file": "iconnect.py",
-  "sha256": "3599968fad14eeb7a4ac7e1951291b731bfbb6639e2aa25958a32178a8136041",
-  "sig": "848027023282ed35779f368e772e4c3f8e93a763dfb8baeb44af50d81534feeca233f256da7183217ba33bcec4bbdd1fd0355b619e2a4c426cb8f6a875eb0505",
-  "notes": "iConnect 3.5.1 - tu chay cung Windows mac dinh"
+  "sha256": "c436a50699dba95deafcb38ff324cc0ad564a560f1b916347a5c5a5c4daf3043",
+  "sig": "7aec58ab152995ce3dbd757ecff97f3b15d4cd6d3f0bac57140edf3c5ca3c68bb239ee33eeeae91188b1c28587d2194f434fcc8999b416a072a568421fc93102",
+  "notes": "iConnect 3.5.2 - mot nut kiem tra va cap nhat"
 }

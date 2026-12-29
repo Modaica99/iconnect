@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.5.1'
+APP_VERSION = '3.5.2'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -4057,24 +4057,31 @@ def main():
     def update_worker():
         time.sleep(25)
         while not state['quit']:
-            if cfg.get('update_url', '').strip():
+            manual = state.get('manual', False)
+            if manual or cfg.get('auto_update', True):
+                if not cfg.get('update_url', '').strip():
+                    cfg['update_url'] = DEFAULT_UPDATE_URL
                 st, msg = get_updater().check()
                 if st == 'staged':
-                    ui_q.put(('upd', 'Đã tải bản %s, sẽ cài khi máy rảnh...' % msg))
+                    ui_q.put(('upd', 'Đã tải bản %s, đang cài đặt...' % msg if manual else
+                              'Đã tải bản %s, sẽ cài khi máy rảnh...' % msg))
+                    if manual:
+                        state['ok_now'] = True
                 else:
                     ui_q.put(('upd', msg))
+                if manual:
+                    ui_q.put(('updtoast', (st, msg)))
+                state['manual'] = False
             upd_evt.wait(6 * 3600)
             upd_evt.clear()
 
     def check_now():
-        cfg.update(update_url=upd_url.get().strip())
-        save_cfg(cfg)
-        if not upd_url.get().strip():
-            toast('Hãy dán địa chỉ kho GitHub vào ô "Kho cập nhật".', 'warn', 5000)
-            return
+        if not cfg.get('update_url', '').strip():
+            cfg['update_url'] = DEFAULT_UPDATE_URL
+            save_cfg(cfg)
+        state['manual'] = True
         upd_var.set('Đang kiểm tra bản mới...')
         upd_evt.set()
-    upd_url.trace_add('write', lambda *a: (cfg.update(update_url=upd_url.get().strip()), save_cfg(cfg)))
 
     # ---- lối tắt ----
     def make_shortcuts_async(announce=True):
@@ -4417,9 +4424,8 @@ def main():
         check(c3.body, 'Lưu lịch sử clipboard (chỉ lưu trong bộ nhớ, tắt ứng dụng là mất)', hist_on).pack(fill='x')
         ur = tk.Frame(c3.body, bg=t.SURFACE)
         ur.pack(fill='x', pady=(8, 0))
-        lbl(ur, 'Kho cập nhật GitHub:').pack(side='left')
-        entry(ur, upd_url, width=38).pack(side='left', padx=8, ipady=3)
-        BigButton(ur, t, 'Kiểm tra bản mới', check_now, kind='ghost', width=t.px(190)).pack(side='left')
+        BigButton(ur, t, 'Kiểm tra bản mới', check_now, icon='🔄', width=t.px(230)).pack(side='left')
+        lbl(ur, '  Bấm là tự tải và cài nếu có bản mới.').pack(side='left')
         tk.Label(c3.body, textvariable=upd_var, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w').pack(fill='x', pady=(4, 0))
         c4 = card(f, 'Giao diện và biểu tượng')
         r4 = tk.Frame(c4.body, bg=t.SURFACE)
@@ -4447,6 +4453,8 @@ def main():
         tk.Label(c.body, text='iConnect', bg=t.SURFACE, fg=t.PRIMARY, font=(t.family, int(30), 'bold')).pack(anchor='w')
         tk.Label(c.body, text='Một chuột, một bàn phím, nhiều máy tính', bg=t.SURFACE, fg=t.MUTED, font=t.f_norm).pack(anchor='w', pady=(0, 10))
         tk.Label(c.body, text='Phiên bản %s' % APP_VERSION, bg=t.SURFACE, fg=t.TEXT, font=t.f_bold).pack(anchor='w')
+        BigButton(c.body, t, 'Kiểm tra bản mới', check_now, icon='🔄', width=t.px(230)).pack(anchor='w', pady=(6, 4))
+        tk.Label(c.body, textvariable=upd_var, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w').pack(anchor='w')
         tk.Label(c.body, text='Tác giả: %s' % AUTHOR, bg=t.SURFACE, fg=t.TEXT, font=t.f_norm, wraplength=t.px(620),
                  justify='left').pack(anchor='w', pady=(6, 0))
         tk.Label(c.body, text='Điện thoại: %s' % AUTHOR_PHONE, bg=t.SURFACE, fg=t.TEXT, font=t.f_norm).pack(anchor='w')
@@ -4517,6 +4525,14 @@ def main():
                     add_log(v)
                 elif k == 'st':
                     set_level(*v)
+                elif k == 'updtoast':
+                    st, msg = v
+                    if st == 'uptodate':
+                        toast('Bạn đang dùng bản mới nhất (%s).' % APP_VERSION, 'ok', 4000)
+                    elif st == 'error':
+                        toast('Không kiểm tra được: %s' % msg, 'warn', 6000)
+                    elif st == 'staged':
+                        toast('Có bản mới %s, đang cài và tự mở lại...' % msg, 'ok', 5000)
                 elif k == 'upd':
                     upd_var.set('Phiên bản %s · %s' % (APP_VERSION, v))
                 elif k == 'prog':
@@ -4554,7 +4570,7 @@ def main():
                 state['asked'] = u.pending[1]
                 if messagebox.askyesno(APP, 'Đã có iConnect bản %s (bạn đang dùng %s).\nCập nhật ngay bây giờ?' % (u.pending[1], APP_VERSION)):
                     state['ok_now'] = True
-            if (auto_upd.get() or state.get('ok_now')) and is_idle():
+            if state.get('ok_now') or (auto_upd.get() and is_idle()):
                 apply_update()
         root.after(1000, tick)
 
