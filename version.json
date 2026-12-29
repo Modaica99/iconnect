@@ -1,7 +1,7 @@
 {
-  "version": "3.4.0",
+  "version": "3.4.1",
   "file": "iconnect.py",
-  "sha256": "faa0a92a3dfc37e2cf79ff212a9b6423e3dca6d68c9bbe2a8a1195b1b5bf2422",
-  "sig": "73ea3045a4626551294b1467b719bbcb2b9a9e3973746d69dfaea7471096a9ea4d9219a3f2a54e2236b7dc1de79d511131fc86c2f61901b4e9abd35fbb7de609",
-  "notes": "iConnect 3.4.0 - giao dien moi, ghi PC 1/PC 2, chay ngam, bieu tuong, tinh nang lop hoc"
+  "sha256": "e02b5d00439af9b000a3989cc47ab27be235dad3ae046860f086e84413a5fd05",
+  "sig": "4fcfc783a1490af4f26a8d8e368eddb1a8467f7ed8cbaa7d1b9fee68b3afaf32cb495f64e9d5bad212572f12f3f5efe503496de838b8ac3af4f4522ba862f906",
+  "notes": "iConnect 3.4.1 - hien ten tac gia va SDT o moi trang"
 }

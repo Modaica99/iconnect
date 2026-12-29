@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.4.0'
+APP_VERSION = '3.4.1'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -3297,7 +3297,8 @@ def main():
                 W['nopw'].pack(fill='x', padx=t.PAD, pady=(0, 8), before=W['nopw_anchor'])
         refresh_cmd_buttons()
         if W.get('nav'):
-            W['nav'].set_footer('Máy này: %s\nIP: %s' % ('Máy chính' if desk else 'PC được điều khiển', ips[0]))
+            W['nav'].set_footer('Máy này: %s\nIP: %s\n\nTác giả:\nNguyễn Đình Ngân\nGV Tin học - THCS Bắc Từ Liêm\nĐT: %s' %
+                                ('Máy chính' if desk else 'PC được điều khiển', ips[0], AUTHOR_PHONE))
         show_mode_parts()
 
     def pick_device(name):
@@ -4135,6 +4136,9 @@ def main():
         shell.pack(fill='both', expand=True)
         W['shell'] = shell
         host_f = tk.Frame(shell, bg=t.BG)
+        foot = tk.Label(host_f, text='iConnect %s  ·  Tác giả: %s  ·  ĐT: %s' % (APP_VERSION, AUTHOR, AUTHOR_PHONE),
+                        bg=t.SURFACE2, fg=t.MUTED, font=t.f_small, anchor='w', padx=t.PAD, pady=t.px(5))
+        foot.pack(side='bottom', fill='x')
         W['pages'] = Pages(host_f)
         W['nav'] = SideNav(shell, t, ITEMS, on_page)
         W['nav'].pack(side='left', fill='y')
