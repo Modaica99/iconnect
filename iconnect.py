@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.5.3'
+APP_VERSION = '3.5.4'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -1679,6 +1679,9 @@ class Controller:
         self._fs = (0.0, False)
         self.notify = None           # hàm(msg, kind) để hiện thông báo trên giao diện
         self.on_note = None          # hàm(tên máy, nội dung) khi nhận tin nhắn
+        self.edge_peer = None
+        self.pick = None             # máy PC đang chọn ở ô "Gửi tới" (mép nào cũng sang máy này)
+        self.one_side = None         # khi chỉ có 1 máy PC: mép vừa dùng để sang máy đó (trái hoặc phải)
         self.rev_info = None         # máy PC đang dùng chuột/phím CỦA NÓ để điều khiển máy chính
         self.rev_t = 0.0
         self.rev_last = 0.0
@@ -1701,6 +1704,8 @@ class Controller:
             i = self.peers.index(info)
         except ValueError:
             return None
+        if self.one_side and info is self.edge_peer:
+            return self.one_side     # mép vừa chạm: máy đang chọn đi qua mép nào cũng được
         if i == 0:
             return self.side
         if i == 1:
@@ -1805,9 +1810,28 @@ class Controller:
             self.log('Máy PC %s đã kết nối' % addr[0])
             self._refresh_status()
 
+    def pick_target(self):
+        for c in (self.pick, self.last):
+            if c in self.peers and c.peer and not c.peer.closed:
+                return c
+        return self.peers[0] if self.peers else None
+
+    def _send_edges(self):
+        """Cho mỗi máy PC biết mép nào của nó quay về máy chính ('any' nếu chỉ có 1 máy: mép nào cũng được)."""
+        for i in self.peers:
+            e = 'any'
+            if i.peer and not i.peer.closed:
+                i.peer.post({'t': 'edge', 'e': e})
+
     # --- máy PC dùng chuột/phím cắm trực tiếp vào nó để điều khiển máy chính ---
-    def _rev_begin(self, info, yratio):
+    def _rev_begin(self, info, yratio, edge=None):
         if self.remote or self.locked or self.present or self.rev_info:
+            info.peer.post({'t': 'rdeny'})
+            return
+        if edge in ('left', 'right'):
+            self.one_side = 'right' if edge == 'left' else 'left'
+            self.edge_peer = info
+        if not self.side_of(info):
             info.peer.post({'t': 'rdeny'})
             return
         self.vx, self.vy, self.vw, self.vh = vscreen()
@@ -1899,6 +1923,7 @@ class Controller:
             set_cursor(self.cx, self.cy)
         self.log('Mất kết nối với %s' % info.name)
         self._refresh_status()
+        self._send_edges()
 
     def on_msg(self, info, hdr, payload):
         t = hdr.get('t')
@@ -1908,11 +1933,9 @@ class Controller:
             info.apps = [str(c)[:40] for c in (hdr.get('apps') or [])][:20]
             self.log('Máy PC "%s" (%s) sẵn sàng' % (info.name, info.ip))
             self._refresh_status()
-            sd = self.side_of(info)
-            if sd:   # cho máy PC biết mép nào của nó quay về máy chính
-                info.peer.post({'t': 'edge', 'e': 'left' if sd == 'right' else 'right'})
+            self._send_edges()
         elif t == 'rbeg':
-            self._rev_begin(info, hdr.get('y', 0.5))
+            self._rev_begin(info, hdr.get('y', 0.5), hdr.get('e'))
         elif t in ('rm', 'rb', 'rw', 'rk') and self.rev_info is info:
             self._rev_input(info, hdr)
         elif t == 'rend':
@@ -2077,14 +2100,21 @@ class Controller:
             self.notify(msg, kind)
 
     # --- xem màn hình ---
-    def request_view(self, info, on):
+    def request_view(self, info, on, width=None):
         if self.view_info and self.view_info is not info and self.view_info.peer and not self.view_info.peer.closed:
             self.view_info.peer.post({'t': 'vs', 'on': 0})
         self.view_prev = None
         self.view_frame = None
         self.view_info = info if on else None
         if info and info.peer and not info.peer.closed:
-            info.peer.post({'t': 'vs', 'on': 1 if on else 0, 'w': VIEW_WIDTH})
+            info.peer.post({'t': 'vs', 'on': 1 if on else 0, 'w': int(width or VIEW_WIDTH)})
+
+    def view_input(self, t, **kw):
+        """Gửi chuột/bàn phím từ cửa sổ xem màn hình tới máy PC đang được xem."""
+        info = self.view_info
+        if info and info.peer and not info.peer.closed:
+            kw['t'] = t
+            info.peer.post(kw)
 
     def take_frame(self):
         f, self.view_frame = self.view_frame, None
@@ -2187,10 +2217,12 @@ class Controller:
                         if not hit:
                             self._edge = (None, 0.0)
                         elif self._edge_ok(hit, y):
-                            for info in self.peers:
-                                if self.side_of(info) == hit:
-                                    self.enter_remote(info, (y - self.vy) / float(max(1, self.vh)))
-                                    return 1
+                            info = self.pick_target()
+                            if info:
+                                self.one_side = hit
+                                self.edge_peer = info
+                                self.enter_remote(info, (y - self.vy) / float(max(1, self.vh)))
+                                return 1
         except Exception:
             pass
         return user32.CallNextHookEx(None, nCode, wParam, lParam)
@@ -2283,9 +2315,11 @@ class Agent:
         self.cast_gen = 0
         self.cast_prev = None
         self.cast_frame = None
+        self.share_on = False        # máy chính đang xem màn hình máy này (và có thể điều khiển)
         # chuột/phím cắm trực tiếp vào máy này điều khiển được máy chính (đưa chuột chạm mép về phía máy chính)
         self.rev_enabled = True
-        self.main_edge = None        # 'left' / 'right': mép màn hình máy này quay về máy chính
+        self.main_edge = None        # 'left' / 'right' / 'any': mép màn hình máy này quay về máy chính
+        self.rev_edge = 'left'
         self.rev = False
         self.rev_since = 0.0
         self.rev_wait = 0.0
@@ -2347,16 +2381,17 @@ class Agent:
         if kh:
             user32.UnhookWindowsHookEx(kh)
 
-    def _rev_begin(self, yratio):
+    def _rev_begin(self, yratio, edge='left'):
         peer = self.peer
         if not peer or peer.closed:
             return
+        self.rev_edge = edge
         pw_, ph_ = primary_size()
         self.cx, self.cy = pw_ // 2, ph_ // 2
         self.rheld.clear()
         self.rev = True
         self.rev_since = time.time()
-        peer.post({'t': 'rbeg', 'y': max(0.0, min(1.0, yratio))})
+        peer.post({'t': 'rbeg', 'y': max(0.0, min(1.0, yratio)), 'e': edge})
         set_cursor(self.cx, self.cy)
         self.status('Đang điều khiển MÁY CHÍNH bằng chuột/bàn phím của máy này', 'ctl')
 
@@ -2371,7 +2406,7 @@ class Agent:
         if yratio is None:
             set_cursor(vx + vw // 2, vy + vh // 2)
         else:
-            x = vx + EDGE_INSET if self.main_edge == 'left' else vx + vw - EDGE_INSET
+            x = vx + EDGE_INSET if self.rev_edge == 'left' else vx + vw - EDGE_INSET
             set_cursor(x, vy + int(max(0.0, min(1.0, yratio)) * (vh - 1)))
         if self.peer:
             self.status('Đã kết nối máy chính (%s)' % self.host, 'ok')
@@ -2407,15 +2442,19 @@ class Agent:
                           and not peer.closed and not self.active and time.time() > self.rev_wait):
                         vx, vy, vw, vh = vscreen()
                         x, y = ms.pt.x, ms.pt.y
-                        hit = (x <= vx) if self.main_edge == 'left' else (x >= vx + vw - 1)
+                        hit = None
+                        if self.main_edge in ('left', 'any') and x <= vx:
+                            hit = 'left'
+                        elif self.main_edge in ('right', 'any') and x >= vx + vw - 1:
+                            hit = 'right'
                         if not hit:
-                            self._redge = (False, 0.0)
+                            self._redge = (None, 0.0)
                         else:
-                            if not self._redge[0]:
-                                self._redge = (True, time.time())
+                            if self._redge[0] != hit:
+                                self._redge = (hit, time.time())
                             elif time.time() - self._redge[1] >= 0.25:
-                                self._redge = (False, 0.0)
-                                self._rev_begin((y - vy) / float(max(1, vh)))
+                                self._redge = (None, 0.0)
+                                self._rev_begin((y - vy) / float(max(1, vh)), hit)
                                 return 1
         except Exception:
             pass
@@ -2521,6 +2560,7 @@ class Agent:
             self.cast_on = False
             self.rev = False
             self.main_edge = None
+            self.share_on = False
             self._deactivate()
             self.files.abort_peer(peer)
             if self.running:
@@ -2558,7 +2598,7 @@ class Agent:
             self._deactivate()
             self.status('Đã kết nối máy chính (%s)' % self.host, 'ok')
         elif t == 'edge':
-            self.main_edge = hdr.get('e') if hdr.get('e') in ('left', 'right') else None
+            self.main_edge = hdr.get('e') if hdr.get('e') in ('left', 'right', 'any') else None
         elif t == 'rback':
             self._rev_end(hdr.get('y', 0.5))
         elif t == 'rdeny':
@@ -2569,6 +2609,9 @@ class Agent:
             self.clip.got_text(hdr.get('text'))
         elif t == 'vs':
             self.share_gen += 1
+            self.share_on = bool(hdr.get('on'))
+            if not self.share_on:
+                self._release_view_input()
             if hdr.get('on'):
                 gen = self.share_gen
                 outw = max(160, min(1920, int(hdr.get('w', VIEW_WIDTH)))) // 4 * 4
@@ -2617,6 +2660,9 @@ class Agent:
                     break
         elif t == 'close':
             self._close_app(str(hdr.get('l', '')), bool(hdr.get('f')))
+        elif t in ('am', 'ab', 'aw', 'ak'):
+            if self.share_on:
+                self._view_input(t, hdr)
         elif t == 'm' and self.active:
             self._move(hdr['dx'], hdr['dy'])
         elif t == 'b' and self.active:
@@ -2643,6 +2689,42 @@ class Agent:
             inject_key(vk, sc, ex, bool(hdr['d']))
         else:
             self.files.handle(hdr, payload, self.peer)
+
+    def _view_input(self, t, hdr):
+        """Máy chính điều khiển máy này từ cửa sổ xem màn hình (toạ độ theo tỉ lệ 0..1 của màn hình ảo)."""
+        if t == 'am':
+            vx, vy, vw, vh = vscreen()
+            x = vx + int(max(0.0, min(1.0, float(hdr['x']))) * (vw - 1))
+            y = vy + int(max(0.0, min(1.0, float(hdr['y']))) * (vh - 1))
+            set_cursor(x, y)
+        elif t == 'ab':
+            b = hdr['b']
+            if b in BTN_FLAGS:
+                dn, up, data = BTN_FLAGS[b]
+                if hdr['d']:
+                    inject_mouse(dn, data)
+                    self.btn_down.add(b)
+                else:
+                    inject_mouse(up, data)
+                    self.btn_down.discard(b)
+        elif t == 'aw':
+            if 'v' in hdr:
+                inject_mouse(0x0800, int(hdr['v']))
+            if 'h' in hdr:
+                inject_mouse(0x1000, int(hdr['h']))
+        elif t == 'ak':
+            vk, ex = int(hdr['vk']), int(hdr.get('ex', 0))
+            if not (0 < vk < 255):
+                return
+            if hdr['d']:
+                self.pressed[vk] = (0, ex)
+            else:
+                self.pressed.pop(vk, None)
+            inject_key(vk, 0, ex, bool(hdr['d']))
+
+    def _release_view_input(self):
+        if not self.active:
+            self._deactivate()
 
     def _close_app(self, label, force):
         for lb, names in self.apps:
@@ -3627,6 +3709,19 @@ def main():
         except Exception:
             pass
 
+    def sync_pick(*a):
+        eng = state['engine']
+        if isinstance(eng, Controller):
+            try:
+                sel = target_var.get()
+                for i, n in enumerate(eng.names()):
+                    if n == sel:
+                        eng.pick = eng.peers[i]
+            except Exception:
+                pass
+    state['sync_pick'] = sync_pick
+    target_var.trace_add('write', sync_pick)
+
     for v in (corner, delay, pause_fs, keep_awake, rev_on, hist_on, edge):
         v.trace_add('write', save_opts)
 
@@ -4152,16 +4247,19 @@ def main():
         refresh_hist()
 
     # ---- xem màn hình ----
-    view = {'win': None, 'lbl': None, 'img': None, 'sized': False}
+    view = {'win': None, 'lbl': None, 'img': None, 'sized': False, 'full': False, 'held': set(), 'ctl': None, 'mt': 0.0,
+            'fit': 0, 'want': 0}
 
     def close_view():
         if view['win']:
+            _release_keys()
             try:
                 view['win'].destroy()
             except Exception:
                 pass
         view['win'] = view['lbl'] = view['img'] = None
         view['sized'] = False
+        view['full'] = False
         eng = state['engine']
         if isinstance(eng, Controller):
             try:
@@ -4169,6 +4267,103 @@ def main():
             except Exception:
                 pass
         set_btn('b_view', text='Xem màn hình PC', icon='🖥')
+
+    def _view_eng():
+        eng = state['engine']
+        return eng if isinstance(eng, Controller) and view['win'] else None
+
+    def _release_keys():
+        eng = _view_eng()
+        for vk in list(view['held']):
+            if eng:
+                eng.view_input('ak', vk=vk, ex=0, d=0)
+        view['held'].clear()
+
+    def _ratio(e):
+        """Đổi toạ độ chuột trong khung xem thành tỉ lệ 0..1 của màn hình máy kia."""
+        lw, lh = max(1, view['lbl'].winfo_width()), max(1, view['lbl'].winfo_height())
+        iw = view['img'].width() if view['img'] else lw
+        ih = view['img'].height() if view['img'] else lh
+        ox, oy = (lw - iw) / 2.0, (lh - ih) / 2.0
+        return (max(0.0, min(1.0, (e.x - ox) / max(1, iw - 1))), max(0.0, min(1.0, (e.y - oy) / max(1, ih - 1))))
+
+    def v_motion(e):
+        eng = _view_eng()
+        if not (eng and view['ctl'].get()):
+            return
+        now = time.time()
+        if now - view['mt'] < 0.025:
+            return
+        view['mt'] = now
+        x, y = _ratio(e)
+        eng.view_input('am', x=round(x, 5), y=round(y, 5))
+
+    def v_button(e, b, down):
+        eng = _view_eng()
+        if not (eng and view['ctl'].get()):
+            return
+        x, y = _ratio(e)
+        eng.view_input('am', x=round(x, 5), y=round(y, 5))
+        eng.view_input('ab', b=b, d=1 if down else 0)
+
+    def v_wheel(e):
+        eng = _view_eng()
+        if not (eng and view['ctl'].get()):
+            return
+        eng.view_input('aw', v=int(e.delta))
+
+    EXT_VK = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0x6F, 0x90}
+
+    def v_key(e, down):
+        if e.keysym == 'F11':
+            if down:
+                view_fullscreen()
+            return 'break'
+        eng = _view_eng()
+        if not (eng and view['ctl'].get()):
+            return
+        vk = int(e.keycode)
+        if not (0 < vk < 255):
+            return 'break'
+        if down:
+            view['held'].add(vk)
+        else:
+            view['held'].discard(vk)
+        eng.view_input('ak', vk=vk, ex=1 if vk in EXT_VK else 0, d=1 if down else 0)
+        return 'break'
+
+    def view_resize_req(width):
+        eng = _view_eng()
+        if eng and eng.view_info:
+            view['want'] = width
+            eng.request_view(eng.view_info, True, width)
+
+    def view_fullscreen(e=None):
+        win = view['win']
+        if not win:
+            return
+        view['full'] = not view['full']
+        try:
+            win.attributes('-fullscreen', view['full'])
+        except Exception:
+            pass
+        view['sized'] = view['full']        # khi toàn màn hình không đổi kích thước theo ảnh
+        view['fit'] = 0
+        if view['full']:
+            view['b_full'].configure(text='⛶ Thoát toàn màn hình (F11)')
+            view_resize_req(max(640, min(1920, root.winfo_screenwidth()) // 4 * 4))
+        else:
+            view['b_full'].configure(text='⛶ Toàn màn hình (F11)')
+            view_resize_req(VIEW_WIDTH)
+
+    def view_toggle_ctl():
+        view['ctl'].set(not view['ctl'].get())
+        _release_keys()
+        view['b_ctl'].configure(text='🖱 Điều khiển: BẬT' if view['ctl'].get() else '🖱 Điều khiển: TẮT (chỉ xem)')
+        try:
+            view['win'].focus_force()
+        except Exception:
+            pass
 
     def toggle_view():
         eng = state['engine']
@@ -4180,14 +4375,40 @@ def main():
             return
         info = tg[1]
         win = tk.Toplevel(root)
-        win.title('Màn hình của %s' % info.name)
+        win.title('Màn hình của %s - bấm vào hình để điều khiển' % info.name)
         win.configure(bg='black')
-        lbl = tk.Label(win, bg='black', text='Đang chờ hình ảnh...', fg='white', font=t.f_norm)
+        bar = tk.Frame(win, bg='#0f172a')
+        bar.pack(fill='x', side='top')
+        view['ctl'] = tk.BooleanVar(value=True)
+        view['held'] = set()
+        view['mt'] = 0.0
+        view['full'] = False
+        view['fit'] = 0
+        view['want'] = VIEW_WIDTH
+        bs = dict(bg='#1e293b', fg='white', activebackground='#334155', activeforeground='white', relief='flat',
+                  bd=0, font=t.f_small, padx=10, pady=4, cursor='hand2', takefocus=0)
+        view['b_full'] = tk.Button(bar, text='⛶ Toàn màn hình (F11)', command=view_fullscreen, **bs)
+        view['b_full'].pack(side='left', padx=(6, 4), pady=3)
+        view['b_ctl'] = tk.Button(bar, text='🖱 Điều khiển: BẬT', command=view_toggle_ctl, **bs)
+        view['b_ctl'].pack(side='left', padx=4, pady=3)
+        tk.Button(bar, text='✖ Đóng', command=close_view, **bs).pack(side='right', padx=6, pady=3)
+        lbl = tk.Label(win, bg='black', text='Đang chờ hình ảnh...', fg='white', font=t.f_norm, takefocus=1)
         lbl.pack(fill='both', expand=True)
         win.protocol('WM_DELETE_WINDOW', close_view)
+        lbl.bind('<Motion>', v_motion)
+        lbl.bind('<B1-Motion>', v_motion)
+        lbl.bind('<B3-Motion>', v_motion)
+        for n, b in ((1, 'l'), (2, 'm'), (3, 'r')):
+            lbl.bind('<ButtonPress-%d>' % n, lambda e, b=b: (win.focus_force(), v_button(e, b, True)))
+            lbl.bind('<ButtonRelease-%d>' % n, lambda e, b=b: v_button(e, b, False))
+        lbl.bind('<MouseWheel>', v_wheel)
+        win.bind('<KeyPress>', lambda e: v_key(e, True))
+        win.bind('<KeyRelease>', lambda e: v_key(e, False))
+        win.bind('<FocusOut>', lambda e: _release_keys())
         view['win'], view['lbl'] = win, lbl
         set_btn('b_view', text='Đóng xem màn hình', icon='✖')
         eng.request_view(info, True)
+        win.focus_force()
 
     def close_cast():
         if cast['win']:
@@ -4246,8 +4467,14 @@ def main():
                     view['lbl'].configure(image=img, text='')
                     view['img'] = img
                     if not view['sized']:
-                        view['win'].geometry('%dx%d' % (w, h))
+                        view['win'].geometry('%dx%d' % (w, h + 36))
                         view['sized'] = True
+                    if view['full'] and view['fit'] < 2:
+                        lw, lh = view['lbl'].winfo_width(), view['lbl'].winfo_height()
+                        if lh > 50 and (h > lh or w > lw):      # hình lớn hơn khung: xin hình nhỏ vừa khung
+                            view['fit'] += 1
+                            nw = int(w * min(lw / float(w), lh / float(h))) // 4 * 4
+                            view_resize_req(max(320, nw))
                 except Exception:
                     pass
         root.after(120, poll_view)
@@ -4805,6 +5032,7 @@ def main():
 
     def tick():
         refresh_ui()
+        sync_pick()
         refresh_qr()
         poll_clip()
         u = state['upd']

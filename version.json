@@ -1,7 +1,7 @@
 {
-  "version": "3.5.3",
+  "version": "3.5.4",
   "file": "iconnect.py",
-  "sha256": "893aa49b4f3b1be7604aa8310bfcd7461b66d704f0bc637435c0e4386a4f7f46",
-  "sig": "86c0af35771de3f02515ef9277a987b261cc684e8156833491b753538bb090e97a55f461ef1e572307e450e480aade5dcf56480ca86138271f182a004566cd08",
-  "notes": "iConnect 3.5.3 - chuot phim may phu dieu khien duoc may chinh"
+  "sha256": "c1d91fe53d571f6261d8223eb6e8b53be49bbd8cd53ba524f55ce2cb69e6582a",
+  "sig": "f161e5916f91c3c58aebf696b2de3064cd9e1052cddf3e26eea78080867c6004a9e8a8f1c35c6e38f92aa5ae3905cd93c40930b908fdec08372e38c569e8e007",
+  "notes": "iConnect 3.5.4 - xem man hinh toan man hinh va dieu khien, chuot 2 chieu, may dang chon"
 }
