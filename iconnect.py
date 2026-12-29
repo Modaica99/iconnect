@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-iConnect 3.3 - Một chuột, một bàn phím, nhiều máy tính.
+iConnect 3.4 - Một chuột, một bàn phím, nhiều máy tính.
 Tác giả: Nguyễn Đình Ngân - Giáo viên Tin học - Trường THCS Bắc Từ Liêm - ĐT 0375470786
 
-Dùng chuột + bàn phím của MÁY BÀN để điều khiển một hay nhiều LAPTOP:
+Dùng chuột + bàn phím của MÁY CHÍNH để điều khiển một hay nhiều máy PC (PC 1, PC 2, ...):
   * tự tìm máy trong mạng, mã hóa dữ liệu
   * đồng bộ clipboard (chữ, ảnh, file), gửi file / thư mục, kéo-thả
-  * xem màn hình laptop, hỗ trợ nhiều màn hình
+  * xem màn hình máy PC, hỗ trợ nhiều màn hình
   * điện thoại (iPhone/Android) gửi-nhận file và chữ qua trình duyệt
-  * khóa / tắt / khởi động lại laptop từ xa, thanh tiến độ truyền file
-  * chạy cùng Windows, thu nhỏ xuống khay hệ thống
+  * khóa / tắt / khởi động lại máy PC từ xa, thanh tiến độ truyền file
+  * chạy cùng Windows, bấm X thì chạy ngầm ở khay hệ thống
+  * nhắn tin, chỉnh âm lượng, mở nhanh bài giảng, điều khiển trình chiếu bằng điện thoại
 
 Chỉ chạy trên Windows, chỉ dùng thư viện chuẩn của Python (không cần cài thêm).
 """
@@ -30,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.3.0'
+APP_VERSION = '3.4.0'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -211,6 +212,38 @@ if IS_WIN:
     def set_cursor(x, y):
         user32.SetCursorPos(int(x), int(y))
 
+    class _MONINFO(ctypes.Structure):
+        _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT),
+                    ('rcWork', wintypes.RECT), ('dwFlags', wintypes.DWORD)]
+    user32.GetForegroundWindow.restype = VP
+    user32.GetWindowRect.argtypes = [VP, ctypes.POINTER(wintypes.RECT)]
+    user32.MonitorFromWindow.argtypes = [VP, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = VP
+    user32.GetMonitorInfoW.argtypes = [VP, ctypes.POINTER(_MONINFO)]
+    user32.GetClassNameW.argtypes = [VP, wintypes.LPWSTR, ctypes.c_int]
+
+    def foreground_fullscreen():
+        """True nếu cửa sổ đang dùng phủ kín cả màn hình (đang chiếu PowerPoint, xem video, chơi game...)."""
+        try:
+            h = user32.GetForegroundWindow()
+            if not h:
+                return False
+            cls = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(h, cls, 64)
+            if cls.value in ('Progman', 'WorkerW', 'Shell_TrayWnd'):
+                return False
+            r = wintypes.RECT()
+            if not user32.GetWindowRect(h, ctypes.byref(r)):
+                return False
+            mi = _MONINFO()
+            mi.cbSize = ctypes.sizeof(_MONINFO)
+            if not user32.GetMonitorInfoW(user32.MonitorFromWindow(h, 2), ctypes.byref(mi)):
+                return False
+            m = mi.rcMonitor
+            return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
+        except Exception:
+            return False
+
     def _send_input(inp):
         user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
 
@@ -341,6 +374,9 @@ else:
     primary_size = vscreen = cursor_pos = set_cursor = inject_mouse = inject_key = _nowin
     grab_screen = _nowin
 
+    def foreground_fullscreen():
+        return False
+
     def read_clipboard():
         return None
 
@@ -445,7 +481,7 @@ def client_handshake(sock, pw):
     if r[0] != 1:
         return None
     if not hmac.compare_digest(r[1:], hmac.new(m, b'S' + sn + cn, hashlib.sha256).digest()):
-        raise ValueError('Máy bàn không xác thực được (có thể bị giả mạo)')
+        raise ValueError('Máy chính không xác thực được (có thể bị giả mạo)')
     return _keys(m, sn, cn, False)
 
 
@@ -583,7 +619,7 @@ def local_ips():
 
 
 def discover(timeout=2.0):
-    """Laptop gọi: phát tin dò tìm trong LAN, trả về danh sách IP máy bàn đang chạy iConnect."""
+    """Máy PC gọi: phát tin dò tìm trong LAN, trả về danh sách IP máy chính đang chạy iConnect."""
     found = []
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -1311,6 +1347,8 @@ textarea{min-height:90px}
 .file a{color:var(--b);font-weight:600;text-decoration:none;word-break:break-all}
 .small{font-size:13px;color:var(--m)}
 .bar{height:10px;background:#e2e8f0;border-radius:6px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;width:0;background:#16a34a}
+.row{display:flex;gap:8px}.row button{flex:1;padding:12px 4px;font-size:15px}
+#pad{height:150px;border:2px dashed #94a3b8;border-radius:12px;margin:10px 0 2px;display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;font-size:13px;touch-action:none;user-select:none}
 footer{text-align:center;font-size:12px;color:var(--m);padding:14px}
 </style></head><body>
 <header><h1>iConnect</h1><p id="who">Kết nối điện thoại với máy tính</p></header>
@@ -1323,6 +1361,12 @@ footer{text-align:center;font-size:12px;color:var(--m);padding:14px}
   <div id="ups"></div></div>
  <div class="card"><h2>📥 File máy tính gửi cho bạn</h2><div id="list" class="small">Chưa có file nào.</div>
   <button class="sec" id="refresh">Làm mới danh sách</button></div>
+ <div class="card"><h2>🎛 Điều khiển máy tính</h2>
+  <div class="row"><button class="sec" data-k="left">◀ Trước</button><button data-k="right">Sau ▶</button></div>
+  <div class="row"><button class="sec" data-k="f5">▶ Chiếu</button><button class="sec" data-k="b">⬛ Đen</button><button class="sec" data-k="esc">✖ Thoát</button></div>
+  <div class="row"><button class="sec" data-m="vol_down">🔉</button><button class="sec" data-m="mute">🔇</button><button class="sec" data-m="vol_up">🔊</button><button class="sec" data-m="play">⏯</button></div>
+  <div id="pad">Chạm và kéo để di chuyển chuột<br>Chạm nhanh = bấm chuột trái</div>
+  <div class="row"><button class="sec" id="rclick">Chuột phải</button><button class="sec" id="sup">▲ Cuộn</button><button class="sec" id="sdn">▼ Cuộn</button></div></div>
  <div class="card"><h2>💬 Chữ giữa điện thoại và máy tính</h2>
   <textarea id="txt" placeholder="Gõ hoặc dán chữ ở đây"></textarea>
   <button id="sendtxt">Gửi chữ lên máy tính (rồi Ctrl+V)</button>
@@ -1346,6 +1390,16 @@ $('f').onchange=()=>{const fs=[...$('f').files];fs.forEach(f=>{const row=documen
  x.onload=()=>{row.firstChild.textContent=(x.status==200?'✅ ':'❌ ')+f.name};x.onerror=()=>{row.firstChild.textContent='❌ '+f.name};x.send(f)});$('f').value=''};
 $('sendtxt').onclick=async()=>{const r=await api('/api/text',{method:'POST',body:JSON.stringify({text:$('txt').value})});$('note').textContent=r.ok?'Đã gửi. Trên máy tính bấm Ctrl+V để dán.':'Gửi thất bại'};
 $('gettxt').onclick=async()=>{const r=await api('/api/clip');if(r.ok){const j=await r.json();$('txt').value=j.text;$('note').textContent=j.text?'Đã lấy chữ từ máy tính.':'Máy tính chưa copy chữ nào.'}};
+function rc(o){api('/api/rc',{method:'POST',body:JSON.stringify(o)})}
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>rc({a:'key',k:b.dataset.k}));
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>rc({a:'media',k:b.dataset.m}));
+$('rclick').onclick=()=>rc({a:'click',b:'r'});
+$('sup').onclick=()=>rc({a:'scroll',d:240});$('sdn').onclick=()=>rc({a:'scroll',d:-240});
+(function(){const p=$('pad');let lx=0,ly=0,moved=0,t0=0,busy=0,ax=0,ay=0;
+ p.addEventListener('touchstart',e=>{const t=e.touches[0];lx=t.clientX;ly=t.clientY;moved=0;t0=Date.now();e.preventDefault()},{passive:false});
+ p.addEventListener('touchmove',e=>{const t=e.touches[0];ax+=(t.clientX-lx)*2;ay+=(t.clientY-ly)*2;moved+=Math.abs(t.clientX-lx)+Math.abs(t.clientY-ly);lx=t.clientX;ly=t.clientY;
+  if(!busy&&(Math.abs(ax)>=1||Math.abs(ay)>=1)){busy=1;const dx=Math.round(ax),dy=Math.round(ay);ax=ay=0;rc({a:'mv',dx:dx,dy:dy});setTimeout(()=>busy=0,35)}e.preventDefault()},{passive:false});
+ p.addEventListener('touchend',e=>{if(moved<8&&Date.now()-t0<350)rc({a:'click',b:'l'});e.preventDefault()},{passive:false})})();
 init();
 </script></body></html>'''
 
@@ -1357,8 +1411,14 @@ def human_size(n):
         n /= 1024.0
 
 
+RC_KEYS = {'right': (0x27, 1), 'left': (0x25, 1), 'up': (0x26, 1), 'down': (0x28, 1), 'f5': (0x74, 0),
+           'esc': (0x1B, 0), 'b': (0x42, 0), 'space': (0x20, 0), 'enter': (0x0D, 0),
+           'pgup': (0x21, 1), 'pgdn': (0x22, 1)}
+MEDIA_KEYS = {'vol_up': 0xAF, 'vol_down': 0xAE, 'mute': 0xAD, 'play': 0xB3, 'next': 0xB0, 'prev': 0xB1}
+
+
 class PhoneWeb:
-    """Máy chủ web nhỏ trên máy bàn: điện thoại mở trình duyệt để gửi/nhận file và chữ."""
+    """Máy chủ web nhỏ trên máy chính: điện thoại mở trình duyệt để gửi/nhận file và chữ."""
 
     def __init__(self, pw, log, get_text, set_text, base_dir=None):
         self.pw, self.log = pw, log
@@ -1368,6 +1428,7 @@ class PhoneWeb:
         self.shared = {}
         self.note = ''
         self.httpd = None
+        self.rc = None               # hàm(dict) điều khiển máy chính từ điện thoại
         self.invite = ('', 0.0)
 
     def new_invite(self):
@@ -1489,6 +1550,10 @@ class PhoneWeb:
                         web.set_text(txt)
                         web.log('Đã nhận chữ từ điện thoại (%d ký tự), có thể dán bằng Ctrl+V' % len(txt))
                         return self._json({'ok': 1})
+                    if path == '/api/rc':
+                        if web.rc:
+                            web.rc(self._body_json())
+                        return self._json({'ok': 1})
                     if path == '/up':
                         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                         name = safe_name(q.get('name', ['file'])[0])
@@ -1562,6 +1627,7 @@ class PeerInfo:
         self.peer = peer
         self.ip = ip
         self.name = ip
+        self.cmds = []
 
 
 class Controller:
@@ -1588,7 +1654,15 @@ class Controller:
         self.view_info = None
         self.view_prev = None
         self.view_frame = None
+        self.locked = False          # Ctrl+Alt+L: khóa chuột ở máy này
+        self.present = False         # Ctrl+Alt+P: chế độ trình chiếu (tắt tự chuyển mép)
+        self.opts = {'corner': 60, 'delay': 0, 'fs': True}
+        self._edge = (None, 0.0)
+        self._fs = (0.0, False)
+        self.notify = None           # hàm(msg, kind) để hiện thông báo trên giao diện
+        self.on_note = None          # hàm(tên máy, nội dung) khi nhận tin nhắn
         self.web = PhoneWeb(pw, log, self._clip_text, lambda t: self.clip.got_text(t))
+        self.web.rc = self.phone_rc
         self._mcb = HOOKPROC(self._mouse_cb)
         self._kcb = HOOKPROC(self._kbd_cb)
 
@@ -1597,7 +1671,7 @@ class Controller:
         self.status_cb(msg, lv)
 
     def names(self):
-        return ['%d. %s' % (i + 1, p.name) for i, p in enumerate(self.peers)]
+        return ['PC %d: %s' % (i + 1, p.name) for i, p in enumerate(self.peers)]
 
     def side_of(self, info):
         try:
@@ -1614,11 +1688,11 @@ class Controller:
         if not self.running:
             return
         if not self.peers:
-            self.status('Đang chờ laptop kết nối...', 'wait')
+            self.status('Đang chờ các máy PC kết nối...', 'wait')
         elif self.remote and self.cur:
             self.status('Đang điều khiển: %s' % self.cur.name, 'ctl')
         else:
-            self.status('Đã kết nối %d laptop - đang dùng máy bàn' % len(self.peers), 'ok')
+            self.status('Đã kết nối %d máy PC - đang dùng máy chính' % len(self.peers), 'ok')
 
     def _clip_text(self):
         item = read_clipboard()
@@ -1704,7 +1778,7 @@ class Controller:
             info.peer = Peer(s, lambda h, p, i=info: self.on_msg(i, h, p), self._on_close, keys)
             self.peers.append(info)
             info.peer.start()
-            self.log('Laptop %s đã kết nối' % addr[0])
+            self.log('Máy PC %s đã kết nối' % addr[0])
             self._refresh_status()
 
     def _on_close(self, peer):
@@ -1727,13 +1801,17 @@ class Controller:
         t = hdr.get('t')
         if t == 'hello':
             info.name = str(hdr.get('name', info.ip))[:40]
-            self.log('Laptop "%s" (%s) sẵn sàng' % (info.name, info.ip))
+            info.cmds = [str(c)[:40] for c in (hdr.get('cmds') or [])][:20]
+            self.log('Máy PC "%s" (%s) sẵn sàng' % (info.name, info.ip))
             self._refresh_status()
         elif t == 'back':
             if self.cur is info:
                 self.leave_remote(hdr.get('y', 0.5), notify=False)
         elif t == 'clip':
             self.clip.got_text(hdr.get('text'))
+        elif t == 'note':
+            if self.on_note:
+                self.on_note(info.name, str(hdr.get('text', ''))[:500])
         elif t == 'sc':
             if info is self.view_info:
                 w, h = int(hdr['w']), int(hdr['h'])
@@ -1743,6 +1821,76 @@ class Controller:
                     self.view_frame = (w, h, bgr_to_ppm(cur, w, h))
         else:
             self.files.handle(hdr, payload, info.peer)
+
+    # --- tin nhắn, âm lượng, lệnh có sẵn ---
+    def send_note(self, text, info=None):
+        targets = [info] if info else list(self.peers)
+        for i in targets:
+            if i and i.peer and not i.peer.closed:
+                i.peer.post({'t': 'note', 'text': text[:500], 'from': socket.gethostname()})
+        return len(targets)
+
+    def send_media(self, info, action):
+        if info and info.peer and not info.peer.closed:
+            info.peer.post({'t': 'media', 'a': action})
+
+    def run_cmd(self, info, idx):
+        if info and info.peer and not info.peer.closed:
+            info.peer.post({'t': 'run', 'i': int(idx)})
+
+    def phone_rc(self, o):
+        """Điện thoại điều khiển máy chính: phím trình chiếu, chuột cảm ứng, âm lượng."""
+        if self.remote:
+            return
+        a = o.get('a')
+        if a == 'key':
+            k = RC_KEYS.get(str(o.get('k')))
+            if k:
+                inject_key(k[0], 0, k[1], True)
+                inject_key(k[0], 0, k[1], False)
+        elif a == 'media':
+            k = MEDIA_KEYS.get(str(o.get('k')))
+            if k:
+                inject_key(k, 0, 1, True)
+                inject_key(k, 0, 1, False)
+        elif a == 'mv':
+            dx = max(-300, min(300, int(o.get('dx', 0))))
+            dy = max(-300, min(300, int(o.get('dy', 0))))
+            x, y = cursor_pos()
+            set_cursor(x + dx, y + dy)
+        elif a == 'click':
+            b = o.get('b') if o.get('b') in ('l', 'r') else 'l'
+            dn, up, data = BTN_FLAGS[b]
+            inject_mouse(dn, data)
+            inject_mouse(up, data)
+        elif a == 'scroll':
+            inject_mouse(0x0800, max(-1200, min(1200, int(o.get('d', 0)))))
+
+    def _edge_ok(self, hit, y):
+        o = self.opts
+        c = int(o.get('corner', 0))
+        if c and (y < self.vy + c or y > self.vy + self.vh - c):
+            return False
+        now = time.time()
+        if o.get('fs', True):
+            if now - self._fs[0] > 1.0:
+                self._fs = (now, foreground_fullscreen())
+            if self._fs[1]:
+                return False
+        d = int(o.get('delay', 0)) / 1000.0
+        if d > 0:
+            if self._edge[0] != hit:
+                self._edge = (hit, now)
+                return False
+            if now - self._edge[1] < d:
+                return False
+        self._edge = (None, 0.0)
+        return True
+
+    def _toast(self, msg, kind='info'):
+        self.log(msg)
+        if self.notify:
+            self.notify(msg, kind)
 
     # --- xem màn hình ---
     def request_view(self, info, on):
@@ -1804,7 +1952,7 @@ class Controller:
                 _, y = cursor_pos()
                 self.enter_remote(target, (y - self.vy) / float(max(1, self.vh)))
             else:
-                self.log('Chưa có laptop nào kết nối')
+                self.log('Chưa có máy PC nào kết nối')
 
     def goto(self, n):
         if n == 0:
@@ -1842,14 +1990,16 @@ class Controller:
                         else:
                             self._remote_mouse(info.peer, wParam, ms)
                             return 1
-                    elif wParam == WM_MOUSEMOVE and self.edge and self.peers:
+                    elif wParam == WM_MOUSEMOVE and self.edge and self.peers and not self.locked and not self.present:
                         x, y = ms.pt.x, ms.pt.y
                         hit = None
                         if x >= self.vx + self.vw - 1:
                             hit = 'right'
                         elif x <= self.vx:
                             hit = 'left'
-                        if hit:
+                        if not hit:
+                            self._edge = (None, 0.0)
+                        elif self._edge_ok(hit, y):
                             for info in self.peers:
                                 if self.side_of(info) == hit:
                                     self.enter_remote(info, (y - self.vy) / float(max(1, self.vh)))
@@ -1894,6 +2044,19 @@ class Controller:
                             if down:
                                 self.goto(vk - 0x30)
                             return 1
+                        if vk == 0x4C:  # L: khóa chuột ở máy chính
+                            if down:
+                                self.locked = not self.locked
+                                self._toast('Đã KHÓA chuột ở máy chính (không tự sang máy khác)' if self.locked
+                                            else 'Đã mở khóa: chuột tự chuyển sang máy khác ở mép màn hình',
+                                            'warn' if self.locked else 'ok')
+                            return 1
+                        if vk == 0x50:  # P: chế độ trình chiếu
+                            if down:
+                                self.present = not self.present
+                                self._toast('Chế độ TRÌNH CHIẾU bật: tắt tự chuyển chuột' if self.present
+                                            else 'Chế độ trình chiếu tắt', 'warn' if self.present else 'info')
+                            return 1
                     if self.remote and self.cur and not self.cur.peer.closed:
                         self.cur.peer.post({'t': 'k', 'vk': vk, 'sc': kb.scanCode,
                                             'ex': 1 if kb.flags & 1 else 0, 'd': 1 if down else 0})
@@ -1925,12 +2088,21 @@ class Agent:
         self.btn_down = set()
         self.share_gen = 0
         self._closed_evt = threading.Event()
+        self.on_note = None          # hàm(tên máy, nội dung)
+        self.keep_awake = True       # giữ máy không tắt màn hình khi đang kết nối
+        self.cmds = []               # [(nhãn, đường dẫn/URL)] danh sách lệnh được phép mở từ máy chính
 
     def status(self, msg, lv='wait'):
         self.status_cb(msg, lv)
 
     def names(self):
         return []
+
+    def send_note(self, text):
+        if self.peer and not self.peer.closed:
+            self.peer.post({'t': 'note', 'text': text[:500], 'from': socket.gethostname()})
+            return True
+        return False
 
     def start(self):
         self.running = True
@@ -1945,10 +2117,10 @@ class Agent:
     def _run(self):
         last_err = None
         while self.running:
-            self.status('Đang tìm máy bàn trong mạng...', 'wait')
+            self.status('Đang tìm máy chính trong mạng...', 'wait')
             cands = discover()
             if not cands and self.misses >= 1:
-                self.status('Đang quét mạng để tìm máy bàn...', 'wait')
+                self.status('Đang quét mạng để tìm máy chính...', 'wait')
                 cands = scan_subnet()
             for extra in (self.host, self.last_host):
                 if extra and extra not in cands:
@@ -1959,9 +2131,9 @@ class Agent:
             if not cands:
                 self.misses += 1
                 if last_err != 'none':
-                    self.log('Chưa thấy máy bàn nào. Hãy mở iConnect (chế độ Máy bàn) trên máy bàn. Đang tìm lại...')
+                    self.log('Chưa thấy máy chính nào. Hãy mở iConnect (chế độ Máy chính) trên máy chính. Đang tìm lại...')
                     last_err = 'none'
-                self.status('Chưa thấy máy bàn, đang tìm lại...', 'wait')
+                self.status('Chưa thấy máy chính, đang tìm lại...', 'wait')
                 self._sleep(2)
                 continue
             connected = False
@@ -1974,7 +2146,7 @@ class Agent:
                     if keys is None:
                         s.close()
                         if last_err != 'pw':
-                            self.log('Máy bàn %s: sai mật khẩu - hãy kiểm tra lại' % ip)
+                            self.log('Máy chính %s: sai mật khẩu - hãy kiểm tra lại' % ip)
                             last_err = 'pw'
                         self.status('Sai mật khẩu', 'err')
                         continue
@@ -1995,11 +2167,15 @@ class Agent:
                 self._closed_evt.clear()
                 self.peer = Peer(s, self.on_msg, self.on_close, keys)
                 self.peer.start()
-                self.peer.post({'t': 'hello', 'name': socket.gethostname()})
-                self.log('Đã kết nối máy bàn %s (đã mã hóa)' % ip)
-                self.status('Đã kết nối máy bàn (%s)' % ip, 'ok')
+                self.peer.post({'t': 'hello', 'name': socket.gethostname(), 'cmds': [c[0] for c in self.cmds]})
+                self.log('Đã kết nối máy chính %s (đã mã hóa)' % ip)
+                self.status('Đã kết nối máy chính (%s)' % ip, 'ok')
+                if self.keep_awake and IS_WIN:
+                    kernel32.SetThreadExecutionState(0x80000003)  # không tắt màn hình/ngủ khi đang nối
                 while self.running and not self._closed_evt.wait(0.5):
                     pass
+                if IS_WIN:
+                    kernel32.SetThreadExecutionState(0x80000000)
                 break
             self._sleep(3 if connected else 4)
 
@@ -2015,7 +2191,7 @@ class Agent:
             self._deactivate()
             self.files.abort_peer(peer)
             if self.running:
-                self.log('Mất kết nối với máy bàn, đang tự nối lại...')
+                self.log('Mất kết nối với máy chính, đang tự nối lại...')
             self._closed_evt.set()
 
     def _deactivate(self):
@@ -2042,10 +2218,10 @@ class Agent:
             set_cursor(vx if self.side == 'right' else vx + vw - 1, y)
             self.enter_t = time.time()
             self.active = True
-            self.status('Máy bàn đang điều khiển laptop này', 'ctl')
+            self.status('Máy chính đang điều khiển máy này', 'ctl')
         elif t == 'leave':
             self._deactivate()
-            self.status('Đã kết nối máy bàn (%s)' % self.host, 'ok')
+            self.status('Đã kết nối máy chính (%s)' % self.host, 'ok')
         elif t == 'clip':
             self.clip.got_text(hdr.get('text'))
         elif t == 'vs':
@@ -2056,6 +2232,16 @@ class Agent:
                 threading.Thread(target=self._share_loop, args=(outw, gen), daemon=True).start()
         elif t == 'pwr':
             self._power(hdr.get('a'))
+        elif t == 'note':
+            if self.on_note:
+                self.on_note('Máy chính', str(hdr.get('text', ''))[:500])
+        elif t == 'media':
+            k = MEDIA_KEYS.get(str(hdr.get('a')))
+            if k:
+                inject_key(k, 0, 1, True)
+                inject_key(k, 0, 1, False)
+        elif t == 'run':
+            self._run_cmd(hdr.get('i'))
         elif t == 'm' and self.active:
             self._move(hdr['dx'], hdr['dy'])
         elif t == 'b' and self.active:
@@ -2083,18 +2269,29 @@ class Agent:
         else:
             self.files.handle(hdr, payload, self.peer)
 
+    def _run_cmd(self, i):
+        try:
+            label, target = self.cmds[int(i)]
+        except Exception:
+            return
+        try:
+            os.startfile(os.path.expandvars(target))
+            self.log('Máy chính yêu cầu mở: %s' % label)
+        except Exception as e:
+            self.log('Không mở được "%s": %s' % (label, e))
+
     def _power(self, a):
         flags = 0x08000000  # CREATE_NO_WINDOW
         try:
             if a == 'lock':
                 user32.LockWorkStation()
-                self.log('Máy bàn đã khóa màn hình laptop')
+                self.log('Máy chính đã khóa màn hình máy này')
             elif a == 'off':
-                subprocess.Popen(['shutdown', '/s', '/t', '30', '/c', 'iConnect: máy bàn yêu cầu tắt máy sau 30 giây'], creationflags=flags)
-                self.log('Máy bàn yêu cầu TẮT máy sau 30 giây')
+                subprocess.Popen(['shutdown', '/s', '/t', '30', '/c', 'iConnect: máy chính yêu cầu tắt máy sau 30 giây'], creationflags=flags)
+                self.log('Máy chính yêu cầu TẮT máy sau 30 giây')
             elif a == 'restart':
-                subprocess.Popen(['shutdown', '/r', '/t', '30', '/c', 'iConnect: máy bàn yêu cầu khởi động lại sau 30 giây'], creationflags=flags)
-                self.log('Máy bàn yêu cầu KHỞI ĐỘNG LẠI sau 30 giây')
+                subprocess.Popen(['shutdown', '/r', '/t', '30', '/c', 'iConnect: máy chính yêu cầu khởi động lại sau 30 giây'], creationflags=flags)
+                self.log('Máy chính yêu cầu KHỞI ĐỘNG LẠI sau 30 giây')
             elif a == 'cancel':
                 subprocess.Popen(['shutdown', '/a'], creationflags=flags)
                 self.log('Đã hủy lệnh tắt máy / khởi động lại')
@@ -2132,7 +2329,7 @@ class Agent:
         if peer:
             self.clip.push_async(peer)
             peer.post({'t': 'back', 'y': yratio})
-        self.status('Đã kết nối máy bàn (%s)' % self.host, 'ok')
+        self.status('Đã kết nối máy chính (%s)' % self.host, 'ok')
 
 
 # ----------------------------------------------------------------------------
@@ -2223,8 +2420,8 @@ class Tray:
     """Biểu tượng ở khay hệ thống (góc phải thanh tác vụ). Nhấp đúp để mở, chuột phải để chọn."""
     WM_TRAY = 0x0400 + 1
 
-    def __init__(self, tip, on_cmd):
-        self.tip, self.on_cmd = tip, on_cmd
+    def __init__(self, tip, on_cmd, icon_path=None):
+        self.tip, self.on_cmd, self.icon_path = tip, on_cmd, icon_path
         self.hwnd = None
         self.ok = False
         self._ready = threading.Event()
@@ -2262,7 +2459,16 @@ class Tray:
             nid.uID = 1
             nid.uFlags = 7
             nid.uCallbackMessage = self.WM_TRAY
-            nid.hIcon = user32.LoadIconW(None, ctypes.c_void_p(32516))  # biểu tượng thông tin
+            hic = None
+            if self.icon_path:
+                try:
+                    user32.LoadImageW.restype = VP
+                    user32.LoadImageW.argtypes = [VP, wintypes.LPCWSTR, UINT, ctypes.c_int, ctypes.c_int, UINT]
+                    hic = user32.LoadImageW(None, self.icon_path, 1, user32.GetSystemMetrics(49),
+                                            user32.GetSystemMetrics(50), 0x10)
+                except Exception:
+                    hic = None
+            nid.hIcon = hic or user32.LoadIconW(None, ctypes.c_void_p(32516))
             nid.szTip = self.tip[:120]
             self.nid = nid
             self.ok = bool(shell32.Shell_NotifyIconW(0, ctypes.byref(nid)))
@@ -2319,39 +2525,584 @@ def save_cfg(cfg):
         pass
 
 
-# bảng màu
-C_BG = '#f1f4f9'
-C_CARD = '#ffffff'
-C_LINE = '#e2e8f0'
-C_TEXT = '#1e293b'
-C_MUTED = '#64748b'
-C_BLUE = '#2563eb'
-C_BLUE_D = '#1d4ed8'
-C_BLUE_L = '#eff6ff'
-C_GREEN = '#16a34a'
-C_GREEN_D = '#15803d'
-C_RED = '#dc2626'
-C_RED_D = '#b91c1c'
-C_AMBER = '#f59e0b'
-C_GRAY = '#94a3b8'
-C_HEAD = '#1e3a8a'
-LEVEL_COLOR = {'idle': C_GRAY, 'wait': C_AMBER, 'ok': C_GREEN, 'ctl': C_BLUE, 'err': C_RED}
+# ----------------------------------------------------------------------------
+# Biểu tượng, lối tắt ngoài màn hình
+# ----------------------------------------------------------------------------
+ICON_B64 = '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'
+
+
+def ensure_icon_file():
+    """Ghi biểu tượng ra %LOCALAPPDATA%\\iConnect\\iconnect.ico và trả về đường dẫn."""
+    import base64
+    data = base64.b64decode(ICON_B64)
+    d = app_data_dir()
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, 'iconnect.ico')
+    if not os.path.exists(p) or os.path.getsize(p) != len(data):
+        with open(p, 'wb') as f:
+            f.write(data)
+    return p
+
+
+def set_window_icon(root):
+    try:
+        root.iconbitmap(default=ensure_icon_file())
+    except Exception:
+        pass
+    try:
+        shell32.SetCurrentProcessExplicitAppUserModelID('iConnect.App')
+    except Exception:
+        pass
+
+
+def _special_folder(csidl):
+    buf = ctypes.create_unicode_buffer(260)
+    shell32.SHGetFolderPathW(None, csidl, None, 0, buf)
+    return buf.value
+
+
+def make_shortcut(lnk_path, target, args='', workdir='', icon=None, desc='iConnect'):
+    """Tạo file .lnk bằng WScript.Shell (VBScript chạy qua cscript)."""
+    import tempfile
+
+    def q(s):
+        return '"' + str(s).replace('"', '""') + '"'
+    vbs = '\r\n'.join([
+        'Set s = CreateObject("WScript.Shell")',
+        'Set l = s.CreateShortcut(%s)' % q(lnk_path),
+        'l.TargetPath = %s' % q(target),
+        'l.Arguments = %s' % q(args),
+        'l.WorkingDirectory = %s' % q(workdir or os.path.dirname(target)),
+        'l.Description = %s' % q(desc),
+        ('l.IconLocation = %s' % q(icon + ',0')) if icon else '',
+        'l.Save', ''])
+    fd, vp = tempfile.mkstemp(suffix='.vbs')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-16') as f:
+            f.write(vbs)
+        r = subprocess.run(['cscript.exe', '//nologo', vp], creationflags=0x08000000,
+                           capture_output=True, timeout=30)
+        return r.returncode == 0 and os.path.exists(lnk_path)
+    finally:
+        try:
+            os.remove(vp)
+        except OSError:
+            pass
+
+
+def create_shortcuts(name='iConnect', desktop=True, start_menu=True):
+    """Tạo biểu tượng iConnect ngoài màn hình Desktop và trong Start Menu."""
+    icon = ensure_icon_file()
+    if getattr(sys, 'frozen', False):
+        target, args = sys.executable, ''
+        work = os.path.dirname(sys.executable)
+    else:
+        pyw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+        target = pyw if os.path.exists(pyw) else sys.executable
+        script = os.path.abspath(sys.argv[0])
+        args = '"%s"' % script
+        work = os.path.dirname(script)
+    ok = []
+    if desktop:
+        ok.append(make_shortcut(os.path.join(_special_folder(0x10), name + '.lnk'), target, args, work, icon))
+    if start_menu:
+        ok.append(make_shortcut(os.path.join(_special_folder(0x02), name + '.lnk'), target, args, work, icon))
+    return bool(ok) and all(ok)
+
+
+# ----------------------------------------------------------------------------
+# Bộ thành phần giao diện (tkinter), nạp khi chạy để file vẫn mở được trên máy không có tkinter
+# ----------------------------------------------------------------------------
+UI_KIT_SRC = r'''# -*- coding: utf-8 -*-
+"""ui_kit.py - Bộ thành phần giao diện tkinter cho iConnect (chỉ dùng thư viện chuẩn).
+
+Dùng: from ui_kit import Theme, Card, BigButton, SideNav, StatusCard, DeviceList, EmptyState, Toast, KeyHint
+"""
+import tkinter as tk
+from tkinter import ttk
+
+LIGHT = dict(
+    BG='#f1f4f9', SURFACE='#ffffff', SURFACE2='#f8fafc', LINE='#e2e8f0',
+    TEXT='#1e293b', MUTED='#64748b',
+    PRIMARY='#2563eb', PRIMARY_H='#1d4ed8', PRIMARY_L='#eff6ff',
+    OK='#16a34a', OK_H='#15803d', OK_L='#dcfce7',
+    WARN='#f59e0b', WARN_L='#fef3c7',
+    ERR='#dc2626', ERR_H='#b91c1c', ERR_L='#fee2e2',
+    ACCENT='#7c3aed', ACCENT_H='#6d28d9',
+    NAV_BG='#1e3a8a', NAV_FG='#bfdbfe', NAV_SEL='#2563eb', NAV_HOVER='#1e40af',
+    IDLE='#94a3b8', TOAST_BG='#1e293b', TOAST_FG='#ffffff', BTN_DISABLED='#cbd5e1')
+DARK = dict(
+    BG='#0f172a', SURFACE='#1e293b', SURFACE2='#273449', LINE='#334155',
+    TEXT='#f1f5f9', MUTED='#94a3b8',
+    PRIMARY='#3b82f6', PRIMARY_H='#60a5fa', PRIMARY_L='#1e3a5f',
+    OK='#22c55e', OK_H='#4ade80', OK_L='#14532d',
+    WARN='#fbbf24', WARN_L='#451a03',
+    ERR='#ef4444', ERR_H='#f87171', ERR_L='#450a0a',
+    ACCENT='#a78bfa', ACCENT_H='#c4b5fd',
+    NAV_BG='#0b1220', NAV_FG='#94a3b8', NAV_SEL='#3b82f6', NAV_HOVER='#1e293b',
+    IDLE='#64748b', TOAST_BG='#f1f5f9', TOAST_FG='#0f172a', BTN_DISABLED='#475569')
+
+
+class Theme:
+    """Chủ đề sáng/tối + font co giãn theo DPI. Đối tượng dùng chung (singleton đơn giản).
+    Thuộc tính màu: t.BG, t.SURFACE, t.PRIMARY... ; font: t.f_norm, t.f_small, t.f_bold, t.f_big, t.f_title.
+    Kích thước: t.px(n) đổi px theo DPI. Gọi t.toggle() / t.set('dark') rồi t.apply(root)."""
+
+    def __init__(self, root, name='light', family='Segoe UI'):
+        self.root, self.name, self.family = root, name, family
+        try:
+            self.S = max(1.0, root.winfo_fpixels('1i') / 96.0)
+        except Exception:
+            self.S = 1.0
+        self._listeners = []
+        self.f_norm = (family, 11)
+        self.f_small = (family, 10)
+        self.f_bold = (family, 11, 'bold')
+        self.f_big = (family, 14, 'bold')
+        self.f_title = (family, 22, 'bold')
+        self.f_nav = (family, 12, 'bold')
+        self.f_icon = ('Segoe UI Emoji', 16)
+        self.f_mono = ('Consolas', 10)
+        self.BTN_H = self.px(46)       # nút thường
+        self.BTN_BIG_H = self.px(64)   # nút lớn
+        self.NAV_W = self.px(190)
+        self.PAD = self.px(16)
+        self.set(name)
+
+    def px(self, n):
+        return int(n * self.S)
+
+    def set(self, name):
+        self.name = 'dark' if name == 'dark' else 'light'
+        for k, v in (DARK if self.name == 'dark' else LIGHT).items():
+            setattr(self, k, v)
+        for fn in list(self._listeners):
+            try:
+                fn(self)
+            except Exception:
+                pass
+
+    def toggle(self):
+        self.set('light' if self.name == 'dark' else 'dark')
+
+    def on_change(self, fn):
+        """Đăng ký hàm fn(theme) gọi lại khi đổi chủ đề (để tô lại màu widget)."""
+        self._listeners.append(fn)
+
+    def level_color(self, lv):
+        return {'idle': self.IDLE, 'wait': self.WARN, 'ok': self.OK, 'ctl': self.PRIMARY, 'err': self.ERR}.get(lv, self.IDLE)
+
+    def apply(self, root=None):
+        """Cấu hình ttk (Combobox, Progressbar, Scrollbar) và nền cửa sổ."""
+        root = root or self.root
+        root.configure(bg=self.BG)
+        st = ttk.Style(root)
+        try:
+            st.theme_use('clam')
+        except Exception:
+            pass
+        st.configure('TCombobox', padding=6, fieldbackground=self.SURFACE, background=self.SURFACE,
+                     foreground=self.TEXT, arrowcolor=self.MUTED, bordercolor=self.LINE)
+        st.configure('G.Horizontal.TProgressbar', troughcolor=self.LINE, background=self.OK,
+                     bordercolor=self.LINE, lightcolor=self.OK, darkcolor=self.OK, thickness=self.px(12))
+        st.configure('Vertical.TScrollbar', background=self.LINE, troughcolor=self.BG, bordercolor=self.BG,
+                     arrowcolor=self.MUTED)
+        root.option_add('*TCombobox*Listbox.background', self.SURFACE)
+        root.option_add('*TCombobox*Listbox.foreground', self.TEXT)
+        root.option_add('*TCombobox*Listbox.font', self.f_norm)
+
+
+class Card(tk.Frame):
+    """Thẻ nền SURFACE có viền mỏng. Nội dung đặt vào card.body.  Card(parent, t, title='...')."""
+
+    def __init__(self, parent, t, title=None, subtitle=None, pad=None):
+        super().__init__(parent, bg=t.SURFACE, highlightbackground=t.LINE, highlightthickness=1)
+        self.t = t
+        p = pad if pad is not None else t.PAD
+        self.body = tk.Frame(self, bg=t.SURFACE)
+        self.body.pack(fill='both', expand=True, padx=p, pady=p)
+        self.title_lbl = None
+        if title:
+            self.title_lbl = tk.Label(self.body, text=title, bg=t.SURFACE, fg=t.TEXT, font=t.f_big, anchor='w')
+            self.title_lbl.pack(fill='x')
+        if subtitle:
+            tk.Label(self.body, text=subtitle, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w',
+                     justify='left', wraplength=t.px(520)).pack(fill='x', pady=(2, 8))
+
+
+class BigButton(tk.Canvas):
+    """Nút bo góc, có biểu tượng + chữ, hover, disabled. Kích thước theo DPI.
+    BigButton(parent, t, text='Kết nối', icon='🔗', command=f, kind='primary'|'ok'|'err'|'accent'|'ghost', big=True)
+    API: .set_text(s) .set_kind(k) .enable(bool) ; lấy lại màu khi đổi theme bằng .restyle()."""
+
+    KINDS = {'primary': ('PRIMARY', 'PRIMARY_H', '#ffffff'), 'ok': ('OK', 'OK_H', '#ffffff'),
+             'err': ('ERR', 'ERR_H', '#ffffff'), 'accent': ('ACCENT', 'ACCENT_H', '#ffffff'),
+             'ghost': ('LINE', 'LINE', None)}
+
+    def __init__(self, parent, t, text, command=None, icon='', kind='primary', big=False, width=None):
+        self.t = t
+        self.h = t.BTN_BIG_H if big else t.BTN_H
+        self.w = width or t.px(200 if big else 150)
+        super().__init__(parent, width=self.w, height=self.h, highlightthickness=0, bd=0, cursor='hand2',
+                         bg=parent.cget('bg'))
+        self.text, self.icon, self.kind, self.command = text, icon, kind, command
+        self.big, self.enabled, self.hover = big, True, False
+        self.bind('<Enter>', lambda e: self._hov(True))
+        self.bind('<Leave>', lambda e: self._hov(False))
+        self.bind('<Button-1>', self._click)
+        self.bind('<Configure>', self._resize)
+        self.bind('<Return>', self._click)
+        self.bind('<space>', self._click)
+        self.configure(takefocus=1)
+        self.draw()
+
+    def _hov(self, v):
+        self.hover = v
+        self.draw()
+
+    def _click(self, e=None):
+        if self.enabled and self.command:
+            self.command()
+
+    def _resize(self, e):
+        self.w, self.h = e.width, e.height
+        self.draw()
+
+    def _round(self, x1, y1, x2, y2, r, **kw):
+        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
+               x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        return self.create_polygon(pts, smooth=True, **kw)
+
+    def draw(self):
+        t = self.t
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        nb, nh, fg = self.KINDS.get(self.kind, self.KINDS['primary'])
+        if self.kind == 'ghost':
+            bg, fg = (t.SURFACE2 if not self.hover else t.LINE), t.TEXT
+        else:
+            bg = getattr(t, nh if self.hover else nb)
+        if not self.enabled:
+            bg, fg = t.BTN_DISABLED, t.MUTED
+        self._round(1, 1, self.w - 1, self.h - 1, t.px(12), fill=bg, outline=bg)
+        label = ('%s  %s' % (self.icon, self.text)).strip()
+        self.create_text(self.w // 2, self.h // 2, text=label, fill=fg,
+                         font=t.f_big if self.big else t.f_bold)
+
+    def restyle(self):
+        self.draw()
+
+    def set_text(self, s, icon=None):
+        self.text = s
+        if icon is not None:
+            self.icon = icon
+        self.draw()
+
+    def set_kind(self, k):
+        self.kind = k
+        self.draw()
+
+    def enable(self, on=True):
+        self.enabled = bool(on)
+        self.configure(cursor='hand2' if on else 'arrow')
+        self.draw()
+
+
+class StatusCard(Card):
+    """Thẻ trạng thái kết nối: chấm màu + tiêu đề + gợi ý + dòng thiết bị.
+    set(msg, lv, hint='', peers='') - lv: idle|wait|ok|ctl|err."""
+
+    def __init__(self, parent, t):
+        super().__init__(parent, t)
+        row = tk.Frame(self.body, bg=t.SURFACE)
+        row.pack(fill='x')
+        self.dot = tk.Canvas(row, width=t.px(34), height=t.px(34), bg=t.SURFACE, highlightthickness=0)
+        self.dot.pack(side='left', padx=(0, t.px(12)))
+        self.dot_item = self.dot.create_oval(t.px(5), t.px(5), t.px(29), t.px(29), fill=t.IDLE, outline='')
+        box = tk.Frame(row, bg=t.SURFACE)
+        box.pack(side='left', fill='x', expand=True)
+        self.v_title, self.v_hint, self.v_peers = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.l_title = tk.Label(box, textvariable=self.v_title, bg=t.SURFACE, fg=t.TEXT, font=t.f_big, anchor='w')
+        self.l_title.pack(fill='x')
+        self.l_hint = tk.Label(box, textvariable=self.v_hint, bg=t.SURFACE, fg=t.MUTED, font=t.f_small,
+                               anchor='w', justify='left', wraplength=t.px(560))
+        self.l_hint.pack(fill='x')
+        self.l_peers = tk.Label(self.body, textvariable=self.v_peers, bg=t.SURFACE, fg=t.PRIMARY,
+                                font=t.f_small, anchor='w')
+        self.l_peers.pack(fill='x', pady=(6, 0))
+        self.lv = 'idle'
+
+    def set(self, msg, lv='idle', hint='', peers=''):
+        self.lv = lv
+        self.v_title.set(msg)
+        self.v_hint.set(hint)
+        self.v_peers.set(peers)
+        self.dot.itemconfigure(self.dot_item, fill=self.t.level_color(lv))
+        tint = {'ok': self.t.OK_L, 'err': self.t.ERR_L, 'wait': self.t.WARN_L}.get(lv, self.t.SURFACE)
+        for w in (self, self.body, self.dot, self.l_title, self.l_hint, self.l_peers, self.dot.master,
+                  self.l_title.master):
+            try:
+                w.configure(bg=tint)
+            except Exception:
+                pass
+        self.configure(highlightbackground=self.t.level_color(lv) if lv != 'idle' else self.t.LINE)
+
+
+class EmptyState(tk.Frame):
+    """Trạng thái trống thân thiện: biểu tượng lớn + câu chính + câu phụ + (tuỳ chọn) nút.
+    EmptyState(parent, t, icon='💻', title='Chưa có laptop nào', text='...', action_text='Bắt đầu', action=f)"""
+
+    def __init__(self, parent, t, icon, title, text='', action_text=None, action=None):
+        super().__init__(parent, bg=parent.cget('bg'))
+        bg = parent.cget('bg')
+        tk.Label(self, text=icon, bg=bg, fg=t.MUTED, font=('Segoe UI Emoji', 34)).pack(pady=(t.px(14), 0))
+        tk.Label(self, text=title, bg=bg, fg=t.TEXT, font=t.f_big).pack(pady=(4, 0))
+        if text:
+            tk.Label(self, text=text, bg=bg, fg=t.MUTED, font=t.f_small, wraplength=t.px(440),
+                     justify='center').pack(pady=(2, 8))
+        if action_text and action:
+            BigButton(self, t, action_text, action, kind='primary', width=t.px(180)).pack(pady=(4, t.px(14)))
+
+
+class DeviceList(tk.Frame):
+    """Danh sách thiết bị đã kết nối; rỗng thì hiện EmptyState.
+    set_devices([{'name':'LAPTOP-A','kind':'lap'|'desk'|'phone','sub':'192.168.1.5','selected':True}], on_pick=f(name))"""
+
+    ICON = {'lap': '💻', 'desk': '🖥', 'phone': '📱'}
+
+    def __init__(self, parent, t, empty_text='Bấm "Kết nối" ở Trang chủ, thiết bị sẽ hiện tại đây.'):
+        super().__init__(parent, bg=t.SURFACE)
+        self.t, self.empty_text, self._sig = t, empty_text, None
+
+    def set_devices(self, devs, on_pick=None):
+        sig = (tuple((d['name'], d.get('sub', ''), d.get('selected')) for d in devs), self.t.name)
+        if sig == self._sig:
+            return
+        self._sig = sig
+        for w in self.winfo_children():
+            w.destroy()
+        t = self.t
+        if not devs:
+            EmptyState(self, t, '🔌', 'Chưa có thiết bị nào', self.empty_text).pack(fill='x')
+            return
+        for d in devs:
+            sel = d.get('selected')
+            row = tk.Frame(self, bg=t.PRIMARY_L if sel else t.SURFACE2, highlightthickness=1,
+                           highlightbackground=t.PRIMARY if sel else t.LINE, cursor='hand2')
+            row.pack(fill='x', pady=3)
+            bg = row.cget('bg')
+            tk.Label(row, text=self.ICON.get(d.get('kind'), '💻'), bg=bg, font=t.f_icon).pack(side='left', padx=12, pady=8)
+            col = tk.Frame(row, bg=bg)
+            col.pack(side='left', fill='x', expand=True)
+            tk.Label(col, text=d['name'], bg=bg, fg=t.TEXT, font=t.f_bold, anchor='w').pack(fill='x')
+            if d.get('sub'):
+                tk.Label(col, text=d['sub'], bg=bg, fg=t.MUTED, font=t.f_small, anchor='w').pack(fill='x')
+            tk.Label(row, text='●', bg=bg, fg=t.OK, font=t.f_small).pack(side='right', padx=12)
+            if on_pick:
+                for w in [row, col] + list(row.winfo_children()) + list(col.winfo_children()):
+                    w.bind('<Button-1>', lambda e, n=d['name']: on_pick(n))
+
+
+class SideNav(tk.Frame):
+    """Thanh bên: SideNav(parent, t, items=[('home','🏠','Trang chủ','Ctrl+1'),...], on_select=f(key))
+    .select(key)  .set_footer(text)  .restyle(). Trang con do bạn tự pack/pack_forget (xem Pages)."""
+
+    def __init__(self, parent, t, items, on_select, title='iConnect', subtitle='Một chuột, nhiều máy'):
+        super().__init__(parent, bg=t.NAV_BG, width=t.NAV_W)
+        self.pack_propagate(False)
+        self.t, self.items, self.on_select, self.cur = t, items, on_select, None
+        self.logo = tk.Label(self, text=title, bg=t.NAV_BG, fg='white', font=t.f_title, anchor='w')
+        self.logo.pack(fill='x', padx=t.px(16), pady=(t.px(18), 0))
+        self.sub = tk.Label(self, text=subtitle, bg=t.NAV_BG, fg=t.NAV_FG, font=t.f_small, anchor='w')
+        self.sub.pack(fill='x', padx=t.px(16), pady=(0, t.px(16)))
+        self.rows = {}
+        for key, icon, label, hint in items:
+            r = tk.Frame(self, bg=t.NAV_BG, cursor='hand2', height=t.px(46))
+            r.pack(fill='x', padx=t.px(8), pady=2)
+            r.pack_propagate(False)
+            li = tk.Label(r, text=icon, bg=t.NAV_BG, fg='white', font=t.f_icon, width=3)
+            li.pack(side='left')
+            lt = tk.Label(r, text=label, bg=t.NAV_BG, fg='white', font=t.f_nav, anchor='w')
+            lt.pack(side='left', fill='x', expand=True)
+            lh = tk.Label(r, text=hint, bg=t.NAV_BG, fg=t.NAV_FG, font=(t.family, 8))
+            lh.pack(side='right', padx=6)
+            self.rows[key] = (r, li, lt, lh)
+            for w in (r, li, lt, lh):
+                w.bind('<Button-1>', lambda e, k=key: self.select(k))
+                w.bind('<Enter>', lambda e, k=key: self._paint(k, hover=True))
+                w.bind('<Leave>', lambda e, k=key: self._paint(k))
+        self.footer = tk.Label(self, text='', bg=t.NAV_BG, fg=t.NAV_FG, font=(t.family, 8), justify='left',
+                               wraplength=t.NAV_W - t.px(24))
+        self.footer.pack(side='bottom', anchor='w', padx=t.px(12), pady=t.px(10))
+
+    def _paint(self, key, hover=False):
+        t = self.t
+        sel = key == self.cur
+        bg = t.NAV_SEL if sel else (t.NAV_HOVER if hover else t.NAV_BG)
+        r, li, lt, lh = self.rows[key]
+        for w in (r, li, lt, lh):
+            w.configure(bg=bg)
+        lh.configure(fg='white' if sel else t.NAV_FG)
+
+    def select(self, key):
+        self.cur = key
+        for k in self.rows:
+            self._paint(k)
+        self.on_select(key)
+
+    def set_footer(self, text):
+        self.footer.configure(text=text)
+
+    def restyle(self):
+        t = self.t
+        self.configure(bg=t.NAV_BG)
+        for w in (self.logo, self.sub, self.footer):
+            w.configure(bg=t.NAV_BG)
+        self.logo.configure(fg='white')
+        self.sub.configure(fg=t.NAV_FG)
+        self.footer.configure(fg=t.NAV_FG)
+        for k in self.rows:
+            self._paint(k)
+
+
+class Pages:
+    """Quản lý các trang trong khung chứa: pages = Pages(container); f = pages.add('home'); pages.show('home')."""
+
+    def __init__(self, container):
+        self.container, self.frames, self.cur = container, {}, None
+
+    def add(self, key):
+        f = tk.Frame(self.container, bg=self.container.cget('bg'))
+        self.frames[key] = f
+        return f
+
+    def show(self, key):
+        if self.cur:
+            self.frames[self.cur].pack_forget()
+        self.cur = key
+        self.frames[key].pack(fill='both', expand=True)
+
+
+class Toast:
+    """Thông báo nổi góc dưới-phải cửa sổ, tự tắt. Toast(root, t).show('Đã gửi file', 'ok'|'err'|'info'|'warn', ms=3500)
+    Thread-safe nếu gọi qua ui_q (không gọi trực tiếp từ luồng nền)."""
+
+    def __init__(self, root, t):
+        self.root, self.t, self.items = root, t, []
+
+    def show(self, msg, kind='info', ms=3500):
+        t = self.t
+        bar = {'ok': t.OK, 'err': t.ERR, 'warn': t.WARN, 'info': t.PRIMARY}.get(kind, t.PRIMARY)
+        icon = {'ok': '✔', 'err': '✖', 'warn': '⚠', 'info': 'ℹ'}.get(kind, 'ℹ')
+        f = tk.Frame(self.root, bg=t.TOAST_BG, highlightthickness=1, highlightbackground=bar)
+        tk.Frame(f, bg=bar, width=t.px(6)).pack(side='left', fill='y')
+        tk.Label(f, text=icon, bg=t.TOAST_BG, fg=bar, font=t.f_big).pack(side='left', padx=(10, 4), pady=10)
+        tk.Label(f, text=msg, bg=t.TOAST_BG, fg=t.TOAST_FG, font=t.f_norm, wraplength=t.px(320),
+                 justify='left').pack(side='left', padx=(0, 14), pady=10)
+        self.items.append(f)
+        self._layout()
+        f.after(ms, lambda: self._close(f))
+        f.bind('<Button-1>', lambda e: self._close(f))
+
+    def _close(self, f):
+        if f in self.items:
+            self.items.remove(f)
+            f.destroy()
+            self._layout()
+
+    def _layout(self):
+        y = self.t.px(16)
+        for f in reversed(self.items):
+            f.update_idletasks()
+            f.place(relx=1.0, rely=1.0, x=-self.t.px(16), y=-y, anchor='se')
+            f.lift()
+            y += f.winfo_reqheight() + self.t.px(8)
+
+
+class KeyHint(tk.Frame):
+    """Dòng phím tắt dạng 'chip': KeyHint(parent, t, [('Ctrl+Alt+F12','Chuyển qua/về'),...])"""
+
+    def __init__(self, parent, t, pairs):
+        bg = parent.cget('bg')
+        super().__init__(parent, bg=bg)
+        for i, (k, d) in enumerate(pairs):
+            tk.Label(self, text=k, bg=t.SURFACE2, fg=t.TEXT, font=t.f_mono, padx=8, pady=2,
+                     highlightthickness=1, highlightbackground=t.LINE).grid(row=i, column=0, sticky='w', pady=2)
+            tk.Label(self, text=d, bg=bg, fg=t.MUTED, font=t.f_small).grid(row=i, column=1, sticky='w', padx=10)
+
+
+class DropZone(tk.Label):
+    """Vùng kéo-thả file (enable_dnd(root, cb) hiện có vẫn gắn vào root)."""
+
+    def __init__(self, parent, t, text='⬇   Kéo file hoặc thư mục vào đây để gửi'):
+        super().__init__(parent, text=text, bg=t.PRIMARY_L, fg=t.PRIMARY, font=t.f_bold, pady=t.px(22),
+                         highlightthickness=2, highlightbackground=t.PRIMARY)
+
+
+def apply_theme_recursive(widget, old, new):
+    """Đổi màu hàng loạt khi chuyển sáng/tối: thay mọi màu của bảng old bằng màu cùng tên của bảng new."""
+    mp = {old[k].lower(): new[k] for k in old}
+    for w in [widget] + _all_children(widget):
+        for opt in ('bg', 'fg', 'highlightbackground', 'activebackground', 'activeforeground', 'insertbackground'):
+            try:
+                cur = str(w.cget(opt)).lower()
+            except Exception:
+                continue
+            if cur in mp:
+                try:
+                    w.configure(**{opt: mp[cur]})
+                except Exception:
+                    pass
+
+
+def _all_children(w):
+    out = []
+    for c in w.winfo_children():
+        out.append(c)
+        out.extend(_all_children(c))
+    return out
+'''
+
+
+def load_ui_kit():
+    import tkinter as tk
+    from tkinter import ttk
+    ns = {'tk': tk, 'ttk': ttk, '__name__': 'iconnect_ui'}
+    exec(compile(UI_KIT_SRC, 'ui_kit', 'exec'), ns)
+    return ns
+
+
+LEVEL_COLOR = {'idle': '#94a3b8', 'wait': '#f59e0b', 'ok': '#16a34a', 'ctl': '#2563eb', 'err': '#dc2626'}
 
 HINTS = {
-    ('desk', 'idle'): 'Bấm "Bắt đầu" để máy bàn sẵn sàng nhận laptop.',
-    ('desk', 'wait'): 'Trên laptop: mở iConnect, chọn "Laptop", nhập cùng mật khẩu rồi bấm Bắt đầu.',
-    ('desk', 'ok'): 'Đưa chuột sát mép màn hình về phía laptop để sang điều khiển laptop.',
-    ('desk', 'ctl'): 'Kéo chuột ra mép phía máy bàn, hoặc nhấn Ctrl+Alt+F12, để quay về.',
-    ('lap', 'idle'): 'Bấm "Bắt đầu", laptop sẽ tự tìm máy bàn trong mạng.',
-    ('lap', 'wait'): 'Hãy chắc chắn máy bàn đang mở iConnect (chế độ Máy bàn) và cùng mạng.',
-    ('lap', 'ok'): 'Đã sẵn sàng. Dùng chuột/bàn phím máy bàn để điều khiển laptop này.',
-    ('lap', 'ctl'): 'Máy bàn đang điều khiển laptop. Kéo chuột ra mép trái để trả lại cho máy bàn.',
+    ('desk', 'idle'): 'Bấm "Kết nối" để máy chính sẵn sàng nhận các máy PC.',
+    ('desk', 'wait'): 'Trên mỗi máy PC: mở iConnect, chọn "PC được điều khiển", nhập cùng mật khẩu rồi bấm Kết nối.',
+    ('desk', 'ok'): 'Đưa chuột sát mép màn hình về phía máy PC để sang điều khiển máy đó.',
+    ('desk', 'ctl'): 'Kéo chuột ra mép phía máy chính, hoặc nhấn Ctrl+Alt+F12, để quay về.',
+    ('lap', 'idle'): 'Bấm "Kết nối", máy này sẽ tự tìm máy chính trong mạng.',
+    ('lap', 'wait'): 'Hãy chắc chắn máy chính đang mở iConnect (chế độ Máy chính) và cùng mạng.',
+    ('lap', 'ok'): 'Đã sẵn sàng. Dùng chuột và bàn phím của máy chính để điều khiển máy này.',
+    ('lap', 'ctl'): 'Máy chính đang điều khiển máy này. Kéo chuột ra mép để trả về máy chính.',
 }
+
+
+def parse_cmds(text):
+    """Mỗi dòng: Nhãn | đường dẫn hoặc địa chỉ web. Chỉ những lệnh này mới được máy chính mở từ xa."""
+    out = []
+    for line in (text or '').splitlines():
+        if '|' not in line:
+            continue
+        a, _, b = line.partition('|')
+        a, b = a.strip(), b.strip()
+        if a and b and len(out) < 20:
+            out.append((a[:40], b))
+    return out
 
 
 def main():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
+    from collections import deque
 
     auto = '--auto' in sys.argv
     if IS_WIN:
@@ -2365,41 +3116,33 @@ def main():
 
     root = tk.Tk()
     root.title('iConnect - Một chuột, một bàn phím, nhiều máy tính')
-    root.configure(bg=C_BG)
-    try:
-        S = max(1.0, root.winfo_fpixels('1i') / 96.0)
-    except Exception:
-        S = 1.0
-    W_, H_ = int(800 * S), int(780 * S)
-    H_ = min(H_, root.winfo_screenheight() - int(80 * S))
-    root.geometry('%dx%d+%d+%d' % (W_, H_, max(0, (root.winfo_screenwidth() - W_) // 2), 10))
-    root.minsize(int(720 * S), int(520 * S))
-
     if not IS_WIN:
         messagebox.showerror(APP, 'Phần mềm này chỉ chạy trên Windows.')
         return
 
-    fam = 'Segoe UI'
-    f_norm = (fam, 10)
-    f_small = (fam, 9)
-    f_bold = (fam, 10, 'bold')
-    f_big = (fam, 13, 'bold')
-    f_title = (fam, 20, 'bold')
-
-    style = ttk.Style()
-    try:
-        style.theme_use('clam')
-    except Exception:
-        pass
-    style.configure('TCombobox', padding=4)
-    style.configure('G.Horizontal.TProgressbar', troughcolor='#e2e8f0', background=C_GREEN,
-                    bordercolor='#e2e8f0', lightcolor=C_GREEN, darkcolor=C_GREEN, thickness=12)
+    UI = load_ui_kit()
+    Theme, Card, BigButton, StatusCard = UI['Theme'], UI['Card'], UI['BigButton'], UI['StatusCard']
+    DeviceList, SideNav, Pages, Toast = UI['DeviceList'], UI['SideNav'], UI['Pages'], UI['Toast']
+    KeyHint, DropZone = UI['KeyHint'], UI['DropZone']
 
     cfg = load_cfg()
+    t = Theme(root, cfg.get('theme', 'light'))
+    t.apply(root)
+    S = t.S
+    set_window_icon(root)
+    W_, H_ = int(1060 * S), int(740 * S)
+    H_ = min(H_, root.winfo_screenheight() - int(80 * S))
+    W_ = min(W_, root.winfo_screenwidth() - int(40 * S))
+    root.geometry('%dx%d+%d+%d' % (W_, H_, max(0, (root.winfo_screenwidth() - W_) // 2), 10))
+    root.minsize(int(900 * S), int(560 * S))
+
     ui_q = queue.Queue()
-    state = {'engine': None, 'tray': None, 'lv': 'idle', 'dnd': None, 'upd': None, 'quit': False}
+    state = {'engine': None, 'tray': None, 'lv': 'idle', 'dnd': None, 'upd': None, 'quit': False,
+             'msg': 'Chưa chạy', 'page': 'home', 'seq': 0}
     updated = '--updated' in sys.argv
     upd_evt = threading.Event()
+    hist = deque(maxlen=30)       # lịch sử clipboard (chữ)
+    W = {}                        # các widget của giao diện hiện tại (dựng lại khi đổi sáng/tối)
 
     def log(m):
         ui_q.put(('log', m))
@@ -2410,11 +3153,23 @@ def main():
     def progress(pct, text):
         ui_q.put(('prog', (pct, text)))
 
+    def toast(msg, kind='info', ms=3500):
+        ui_q.put(('toast', (msg, kind, ms)))
+
+    def on_note(name, text):
+        ui_q.put(('note', (name, text)))
+
     mode = tk.StringVar(value=cfg.get('mode', 'desk'))
     pw = tk.StringVar(value=cfg.get('pw', ''))
     host = tk.StringVar(value=cfg.get('host', ''))
     side = tk.StringVar(value=cfg.get('side', 'right'))
     edge = tk.BooleanVar(value=cfg.get('edge', True))
+    corner = tk.IntVar(value=int(cfg.get('corner', 60)))
+    delay = tk.IntVar(value=int(cfg.get('delay', 0)))
+    pause_fs = tk.BooleanVar(value=cfg.get('pause_fs', True))
+    keep_awake = tk.BooleanVar(value=cfg.get('keep_awake', True))
+    hist_on = tk.BooleanVar(value=cfg.get('hist_on', True))
+    cmds_text = cfg.get('cmds_text', 'Mở trình duyệt | https://www.google.com\nThư mục Tài liệu | %USERPROFILE%\\Documents')
     startup = tk.BooleanVar(value=get_startup())
     autostart = tk.BooleanVar(value=cfg.get('autostart', True))
     auto_upd = tk.BooleanVar(value=cfg.get('auto_update', True))
@@ -2422,281 +3177,38 @@ def main():
     upd_var = tk.StringVar(value='Phiên bản %s' % APP_VERSION)
     showpw = tk.BooleanVar(value=False)
     target_var = tk.StringVar()
-    PHONE = '📱 Điện thoại (trang web)'
-
-    # ---------- đầu trang ----------
-    head = tk.Frame(root, bg=C_HEAD)
-    head.pack(fill='x')
-    tk.Label(head, text='iConnect', bg=C_HEAD, fg='white', font=f_title).pack(anchor='w', padx=22, pady=(12, 0))
-    tk.Label(head, text='Một chuột, một bàn phím, nhiều máy tính. Chia sẻ clipboard và file, có mã hóa.',
-             bg=C_HEAD, fg='#bfdbfe', font=f_small).pack(anchor='w', padx=22)
-    tk.Label(head, text='Tác giả: %s  ·  ĐT: %s' % (AUTHOR, AUTHOR_PHONE), bg=C_HEAD, fg='#fde68a',
-             font=(fam, 9, 'bold')).pack(anchor='w', padx=22, pady=(2, 12))
-
-    # ---------- vùng cuộn ----------
-    canvas = tk.Canvas(root, bg=C_BG, highlightthickness=0)
-    vsb = ttk.Scrollbar(root, orient='vertical', command=canvas.yview)
-    body = tk.Frame(canvas, bg=C_BG)
-    win_id = canvas.create_window((0, 0), window=body, anchor='nw')
-    body.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
-    canvas.bind('<Configure>', lambda e: canvas.itemconfigure(win_id, width=e.width))
-    canvas.configure(yscrollcommand=vsb.set)
-    vsb.pack(side='right', fill='y')
-    canvas.pack(side='left', fill='both', expand=True)
-    root.bind_all('<MouseWheel>', lambda e: canvas.yview_scroll(int(-e.delta / 120), 'units'))
-    tk.Frame(body, bg=C_BG, height=12).pack()
-
-    def card(parent, title=None):
-        outer = tk.Frame(parent, bg=C_CARD, highlightbackground=C_LINE, highlightthickness=1)
-        outer.pack(fill='x', padx=18, pady=(0, 10))
-        inner = tk.Frame(outer, bg=C_CARD)
-        inner.pack(fill='x', padx=16, pady=12)
-        inner._outer = outer
-        if title:
-            tk.Label(inner, text=title, bg=C_CARD, fg=C_TEXT, font=f_big).pack(anchor='w', pady=(0, 6))
-        return inner
-
-    def button(parent, text, cmd, bg=C_BLUE, hover=C_BLUE_D, fg='white', font=f_bold, padx=14, pady=8):
-        b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, activebackground=hover,
-                      activeforeground=fg, relief='flat', bd=0, cursor='hand2', font=font,
-                      padx=padx, pady=pady, disabledforeground='#cbd5e1')
-        b._bg, b._hover = bg, hover
-        b.bind('<Enter>', lambda e: b['state'] == 'normal' and b.configure(bg=b._hover))
-        b.bind('<Leave>', lambda e: b.configure(bg=b._bg))
-        return b
-
-    def set_btn_colors(b, bg, hover):
-        b._bg, b._hover = bg, hover
-        b.configure(bg=bg, activebackground=hover)
-
-    # ---------- thẻ trạng thái ----------
-    sc = card(body)
-    srow = tk.Frame(sc, bg=C_CARD)
-    srow.pack(fill='x')
-    dot = tk.Canvas(srow, width=26, height=26, bg=C_CARD, highlightthickness=0)
-    dot.pack(side='left', padx=(0, 10))
-    dot_item = dot.create_oval(4, 4, 22, 22, fill=C_GRAY, outline='')
-    stbox = tk.Frame(srow, bg=C_CARD)
-    stbox.pack(side='left', fill='x', expand=True)
-    st_var = tk.StringVar(value='Chưa chạy')
-    hint_var = tk.StringVar(value='')
-    tk.Label(stbox, textvariable=st_var, bg=C_CARD, fg=C_TEXT, font=f_big, anchor='w').pack(fill='x')
-    tk.Label(stbox, textvariable=hint_var, bg=C_CARD, fg=C_MUTED, font=f_small, anchor='w',
-             wraplength=int(680 * S), justify='left').pack(fill='x')
-    peers_var = tk.StringVar(value='')
-    tk.Label(sc, textvariable=peers_var, bg=C_CARD, fg=C_BLUE, font=f_small, anchor='w').pack(fill='x', pady=(6, 0))
-
-    # ---------- bước 1: vai trò ----------
-    mc = card(body, '1.  Máy này là máy nào?')
-    tiles = tk.Frame(mc, bg=C_CARD)
-    tiles.pack(fill='x')
-    tile_widgets = {}
-
-    def make_tile(key, icon, title, sub):
-        t = tk.Frame(tiles, bg=C_CARD, highlightthickness=2, highlightbackground=C_LINE, cursor='hand2')
-        t.pack(side='left', fill='x', expand=True, padx=(0, 10) if key == 'desk' else 0)
-        l1 = tk.Label(t, text='%s  %s' % (icon, title), bg=C_CARD, fg=C_TEXT, font=f_big, cursor='hand2')
-        l1.pack(anchor='w', padx=12, pady=(10, 0))
-        l2 = tk.Label(t, text=sub, bg=C_CARD, fg=C_MUTED, font=f_small, cursor='hand2',
-                      wraplength=int(300 * S), justify='left')
-        l2.pack(anchor='w', padx=12, pady=(0, 10))
-        for w in (t, l1, l2):
-            w.bind('<Button-1>', lambda e, k=key: pick_mode(k))
-        tile_widgets[key] = (t, l1, l2)
-
-    make_tile('desk', '🖥', 'Máy bàn', 'Có chuột và bàn phím chính, dùng để điều khiển các máy khác.')
-    make_tile('lap', '💻', 'Laptop', 'Là máy được điều khiển từ máy bàn.')
-
-    # ---------- bước 2: thiết lập ----------
-    setup = card(body, '2.  Thiết lập')
-    pwrow = tk.Frame(setup, bg=C_CARD)
-    pwrow.pack(fill='x')
-    tk.Label(pwrow, text='Mật khẩu chung (đặt giống nhau trên mọi máy)', bg=C_CARD, fg=C_TEXT,
-             font=f_norm).pack(anchor='w')
-    pw_line = tk.Frame(pwrow, bg=C_CARD)
-    pw_line.pack(fill='x', pady=(4, 0))
-    pw_entry = tk.Entry(pw_line, textvariable=pw, show='•', font=f_norm, relief='solid', bd=1, width=28)
-    pw_entry.pack(side='left', ipady=4)
-
-    def toggle_pw():
-        pw_entry.configure(show='' if showpw.get() else '•')
-    tk.Checkbutton(pw_line, text='Hiện mật khẩu', variable=showpw, command=toggle_pw, bg=C_CARD,
-                   activebackground=C_CARD, font=f_small, fg=C_MUTED).pack(side='left', padx=10)
-
-    dyn = tk.Frame(setup, bg=C_CARD)
-    dyn.pack(fill='x', pady=(10, 0))
-
-    deskf = tk.Frame(dyn, bg=C_CARD)
-    ips = local_ips()
-
-    def readonly_line(parent, caption, text, color):
-        tk.Label(parent, text=caption, bg=C_CARD, fg=C_MUTED, font=f_small).pack(anchor='w')
-        e = tk.Entry(parent, font=f_bold, relief='flat', bg='#f8fafc', fg=color, readonlybackground='#f8fafc')
-        e.insert(0, text)
-        e.configure(state='readonly')
-        e.pack(fill='x', pady=(2, 8), ipady=4)
-
-    readonly_line(deskf, 'Địa chỉ IP của máy này (laptop tự tìm được, chỉ cần khi nối qua Internet):',
-                  '    '.join(ips), C_GREEN_D)
-    readonly_line(deskf, '📱 Điện thoại: mở trình duyệt (Safari/Chrome), cùng Wi-Fi, gõ địa chỉ:',
-                  '    '.join('http://%s:%d' % (ip, WEB_PORT) for ip in ips), '#7c3aed')
-    srow2 = tk.Frame(deskf, bg=C_CARD)
-    srow2.pack(fill='x')
-    tk.Label(srow2, text='Laptop đặt ở bên nào của máy bàn?', bg=C_CARD, fg=C_TEXT, font=f_norm).pack(side='left')
-    seg = {}
-
-    def pick_side(v):
-        side.set(v)
-        for k, b in seg.items():
-            set_btn_colors(b, C_BLUE if k == v else '#e2e8f0', C_BLUE_D if k == v else '#cbd5e1')
-            b.configure(fg='white' if k == v else C_TEXT)
-    for k, label in (('left', '◀  Bên trái'), ('right', 'Bên phải  ▶')):
-        seg[k] = button(srow2, label, lambda v=k: pick_side(v), bg='#e2e8f0', hover='#cbd5e1',
-                        fg=C_TEXT, font=f_norm, padx=12, pady=4)
-        seg[k].pack(side='left', padx=(8, 0))
-    tk.Checkbutton(deskf, text='Chuyển sang laptop khi đưa chuột sát mép màn hình', variable=edge,
-                   bg=C_CARD, activebackground=C_CARD, font=f_norm).pack(anchor='w', pady=(8, 0))
-    tk.Label(deskf, text='Phím tắt:  Ctrl+Alt+F12 chuyển qua/về   ·   Ctrl+Alt+1…9 chọn laptop số 1…9   ·   Ctrl+Alt+0 về máy bàn',
-             bg=C_CARD, fg=C_MUTED, font=f_small, wraplength=int(720 * S), justify='left').pack(anchor='w', pady=(6, 0))
-
-    lapf = tk.Frame(dyn, bg=C_CARD)
-    tk.Label(lapf, text='Địa chỉ IP máy bàn (để TRỐNG = tự động tìm trong mạng)', bg=C_CARD,
-             fg=C_TEXT, font=f_norm).pack(anchor='w')
-    tk.Entry(lapf, textvariable=host, font=f_norm, relief='solid', bd=1, width=28).pack(anchor='w', pady=(4, 0), ipady=4)
-    tk.Label(lapf, text='Muốn trả chuột về máy bàn: kéo chuột ra mép màn hình phía máy bàn.',
-             bg=C_CARD, fg=C_MUTED, font=f_small).pack(anchor='w', pady=(6, 0))
-
-    # ---------- nút bắt đầu ----------
-    startrow = tk.Frame(body, bg=C_BG)
-    startrow.pack(fill='x', padx=18, pady=(0, 10))
-    start_btn = button(startrow, '▶   Bắt đầu', None, bg=C_GREEN, hover=C_GREEN_D, font=f_big, pady=11)
-    start_btn.pack(fill='x')
-
-    # ---------- công cụ ----------
-    tools = card(body, '3.  Gửi file và công cụ')
-    qrf = tk.Frame(tools, bg=C_CARD)
-    qrc = tk.Canvas(qrf, bg='white', highlightthickness=1, highlightbackground=C_LINE)
-    qrc.pack(side='left', padx=(0, 14))
-    qrt = tk.Frame(qrf, bg=C_CARD)
-    qrt.pack(side='left', fill='both', expand=True)
-    tk.Label(qrt, text='📱  Gửi file bằng điện thoại: quét mã QR', bg=C_CARD, fg='#7c3aed', font=f_big,
-             anchor='w').pack(fill='x')
-    tk.Label(qrt, text='Mở camera điện thoại (iPhone hoặc Android), hướng vào mã QR rồi bấm vào liên kết hiện ra. '
-             'Điện thoại phải dùng cùng Wi-Fi với máy bàn. Mã tự đổi sau 10 phút.', bg=C_CARD, fg=C_MUTED,
-             font=f_small, wraplength=int(430 * S), justify='left', anchor='w').pack(fill='x', pady=(4, 6))
-    qr_url_var = tk.StringVar()
-    tk.Label(qrt, textvariable=qr_url_var, bg=C_CARD, fg=C_MUTED, font=f_small, anchor='w').pack(fill='x')
-    qr_btn = button(qrt, '🔄  Tạo mã QR mới', None, bg='#7c3aed', hover='#6d28d9', pady=5)
-    qr_btn.pack(anchor='w', pady=(6, 0))
-    drop = tk.Label(tools, text='⬇   Kéo file hoặc thư mục từ Windows vào đây để gửi sang máy kia',
-                    bg=C_BLUE_L, fg=C_BLUE, font=f_bold, pady=14, highlightthickness=1,
-                    highlightbackground='#bfdbfe')
-    drop.pack(fill='x')
+    note_var = tk.StringVar()
     prog_var = tk.StringVar(value='Chưa có file nào đang truyền')
-    tk.Label(tools, textvariable=prog_var, bg=C_CARD, fg=C_MUTED, font=f_small, anchor='w').pack(fill='x', pady=(8, 2))
-    prog_bar = ttk.Progressbar(tools, style='G.Horizontal.TProgressbar', maximum=100, mode='determinate')
-    prog_bar.pack(fill='x')
-    trow = tk.Frame(tools, bg=C_CARD)
-    trow.pack(fill='x', pady=(10, 0))
-    tk.Label(trow, text='Gửi tới:', bg=C_CARD, fg=C_TEXT, font=f_norm).pack(side='left')
-    target_cb = ttk.Combobox(trow, textvariable=target_var, state='readonly', width=34, font=f_norm)
-    target_cb.pack(side='left', padx=(6, 0))
-    brow = tk.Frame(tools, bg=C_CARD)
-    brow.pack(fill='x', pady=(10, 0))
-    b_file = button(brow, '📄  Gửi file...', None)
-    b_dir = button(brow, '📁  Gửi thư mục...', None)
-    b_txt = button(brow, '💬  Gửi chữ...', None)
-    b_open = button(brow, '📂  Mở thư mục đã nhận', None, bg='#e2e8f0', hover='#cbd5e1', fg=C_TEXT)
-    for b in (b_file, b_dir, b_txt, b_open):
-        b.pack(side='left', padx=(0, 8))
-    brow2 = tk.Frame(tools, bg=C_CARD)
-    brow2.pack(fill='x', pady=(8, 0))
-    b_view = button(brow2, '🖥  Xem màn hình laptop', None, bg='#7c3aed', hover='#6d28d9')
-    b_view.pack(side='left', padx=(0, 8))
-    b_power = tk.Menubutton(brow2, text='⏻  Nguồn laptop  ▾', bg='#475569', fg='white', activebackground='#334155',
-                            activeforeground='white', relief='flat', bd=0, cursor='hand2', font=f_bold,
-                            padx=14, pady=8)
-    pmenu = tk.Menu(b_power, tearoff=0, font=f_norm)
-    b_power.configure(menu=pmenu)
-    b_power.pack(side='left')
+    qr_url_var = tk.StringVar()
+    PHONE = '📱 Điện thoại (trang web)'
+    ips = local_ips()
+    prog = {'v': 0.0}
+    logs = deque(maxlen=300)
 
-    # ---------- tuỳ chọn ----------
-    orow = tk.Frame(body, bg=C_BG)
-    orow.pack(fill='x', padx=18)
-    tk.Checkbutton(orow, text='Tự chạy cùng Windows (thu nhỏ xuống khay hệ thống và tự kết nối)',
-                   variable=startup, bg=C_BG, activebackground=C_BG, font=f_norm,
-                   command=lambda: set_startup(startup.get())).pack(anchor='w')
-    tk.Checkbutton(orow, text='Tự động tìm và kết nối ngay khi mở iConnect (dùng mật khẩu đã lưu)',
-                   variable=autostart, bg=C_BG, activebackground=C_BG, font=f_norm,
-                   command=lambda: (cfg.update(autostart=autostart.get()), save_cfg(cfg))).pack(anchor='w')
-    tk.Checkbutton(orow, text='Tự cập nhật ngầm khi có bản mới (qua GitHub, có kiểm tra chữ ký số)',
-                   variable=auto_upd, bg=C_BG, activebackground=C_BG, font=f_norm,
-                   command=lambda: (cfg.update(auto_update=auto_upd.get()), save_cfg(cfg))).pack(anchor='w')
-    urow = tk.Frame(orow, bg=C_BG)
-    urow.pack(fill='x', pady=(4, 0))
-    tk.Label(urow, text='Kho cập nhật GitHub:', bg=C_BG, fg=C_TEXT, font=f_norm).pack(side='left')
-    tk.Entry(urow, textvariable=upd_url, font=f_norm, relief='solid', bd=1, width=38).pack(side='left', padx=6, ipady=3)
-    b_upd = button(urow, 'Kiểm tra bản mới', None, bg='#e2e8f0', hover='#cbd5e1', fg=C_TEXT, font=f_norm, padx=10, pady=4)
-    b_upd.pack(side='left')
-    tk.Label(orow, textvariable=upd_var, bg=C_BG, fg=C_MUTED, font=f_small, anchor='w').pack(fill='x', pady=(2, 0))
-
-    # ---------- nhật ký ----------
-    logwrap = tk.Frame(body, bg=C_BG)
-    logwrap.pack(fill='x', padx=18, pady=(8, 4))
-    log_open = tk.BooleanVar(value=False)
-    logbox = tk.Text(logwrap, height=8, state='disabled', wrap='word', font=(fam, 9), relief='solid', bd=1,
-                     bg='#f8fafc', fg=C_TEXT)
-
-    def toggle_log():
-        if log_open.get():
-            logbox.pack_forget()
-            log_btn.configure(text='▸ Hiện nhật ký hoạt động')
-            log_open.set(False)
-        else:
-            logbox.pack(fill='x')
-            log_btn.configure(text='▾ Ẩn nhật ký hoạt động')
-            log_open.set(True)
-    log_btn = tk.Button(logwrap, text='▸ Hiện nhật ký hoạt động', command=toggle_log, bg=C_BG, fg=C_MUTED,
-                        relief='flat', bd=0, cursor='hand2', font=f_small, anchor='w', activebackground=C_BG)
-    log_btn.pack(fill='x')
-    tk.Label(body, text='iConnect %s · Tác giả: %s · ĐT: %s' % (APP_VERSION, AUTHOR, AUTHOR_PHONE), bg=C_BG, fg=C_MUTED,
-             font=f_small).pack(pady=(4, 14))
-
-    def add_log(m):
-        logbox.configure(state='normal')
-        logbox.insert('end', time.strftime('[%H:%M:%S] ') + m + '\n')
-        logbox.see('end')
-        logbox.configure(state='disabled')
-
-    # ---------- logic ----------
-    def pick_mode(k):
-        if state['engine']:
+    def save_opts(*a):
+        try:
+            cfg.update(corner=int(corner.get()), delay=int(delay.get()), pause_fs=pause_fs.get(),
+                       keep_awake=keep_awake.get(), hist_on=hist_on.get(), edge=edge.get(), side=side.get())
+        except Exception:
             return
-        mode.set(k)
-        show_mode()
+        save_cfg(cfg)
+        apply_opts()
 
-    def show_mode():
-        m = mode.get()
-        for k, (t, l1, l2) in tile_widgets.items():
-            sel = (k == m)
-            col = C_BLUE_L if sel else C_CARD
-            t.configure(highlightbackground=C_BLUE if sel else C_LINE, bg=col)
-            l1.configure(bg=col)
-            l2.configure(bg=col)
-        deskf.pack_forget()
-        lapf.pack_forget()
-        (deskf if m == 'desk' else lapf).pack(fill='x')
-        pick_side(side.get())
-        if m == 'desk':
-            qrf.pack(fill='x', pady=(0, 10), before=drop)
-            trow.pack(fill='x', pady=(10, 0), before=brow)
-            brow2.pack(fill='x', pady=(8, 0))
-        else:
-            qrf.pack_forget()
-            trow.pack_forget()
-            brow2.pack_forget()
-        refresh_ui()
+    def apply_opts():
+        eng = state['engine']
+        try:
+            if isinstance(eng, Controller):
+                eng.opts.update(corner=int(corner.get()), delay=int(delay.get()), fs=bool(pause_fs.get()))
+                eng.edge = edge.get()
+            elif isinstance(eng, Agent):
+                eng.keep_awake = bool(keep_awake.get())
+        except Exception:
+            pass
 
+    for v in (corner, delay, pause_fs, keep_awake, hist_on, edge):
+        v.trace_add('write', save_opts)
+
+    # ================= các hàm logic =================
     def target():
         """Trả về ('phone', None) | ('lap', PeerInfo) | ('desk', None) | None."""
         eng = state['engine']
@@ -2713,67 +3225,171 @@ def main():
         return None
 
     def current_peer():
-        t = target()
-        if not t:
+        tg = target()
+        if not tg:
             return None
-        if t[0] == 'lap':
-            return t[1].peer
-        if t[0] == 'desk':
+        if tg[0] == 'lap':
+            return tg[1].peer
+        if tg[0] == 'desk':
             return state['engine'].peer
         return None
 
+    def set_btn(key, **kw):
+        b = W.get(key)
+        if not b:
+            return
+        if 'enable' in kw:
+            b.enable(kw['enable'])
+        if 'text' in kw:
+            b.set_text(kw['text'], kw.get('icon'))
+        if 'kind' in kw:
+            b.set_kind(kw['kind'])
+
     def refresh_ui():
         eng = state['engine']
+        running = eng is not None
+        desk = mode.get() == 'desk'
+        devs, names = [], []
         if isinstance(eng, Controller):
             names = eng.names()
             vals = names + [PHONE]
-            target_cb['values'] = vals
+            if W.get('target_cb'):
+                W['target_cb']['values'] = vals
             if target_var.get() not in vals:
                 target_var.set(vals[0])
-            peers_var.set(('Laptop đã kết nối:  ' + '     '.join(names)) if names else '')
-        else:
-            peers_var.set('')
-        t = target()
-        can_send = bool(t)
-        for b in (b_file, b_dir, b_txt):
-            b.configure(state='normal' if can_send else 'disabled')
-        lap_ok = bool(t and t[0] == 'lap')
-        b_view.configure(state='normal' if lap_ok else 'disabled')
-        b_power.configure(state='normal' if lap_ok else 'disabled')
-        hint_var.set(HINTS.get((mode.get(), state['lv']), ''))
+            for i, n in enumerate(names):
+                devs.append({'name': n, 'kind': 'lap', 'sub': eng.peers[i].ip, 'selected': n == target_var.get()})
+            devs.append({'name': PHONE, 'kind': 'phone', 'sub': 'Quét mã QR ở trang Điện thoại',
+                         'selected': PHONE == target_var.get()})
+        elif isinstance(eng, Agent) and eng.peer:
+            devs.append({'name': 'Máy chính', 'kind': 'desk', 'sub': eng.host or '', 'selected': True})
+        peers_txt = ('Đang kết nối: ' + '   ·   '.join(names)) if names else ''
+        if W.get('sc'):
+            W['sc'].set(state['msg'], state['lv'], HINTS.get((mode.get(), state['lv']), ''), peers_txt)
+        if W.get('devlist'):
+            W['devlist'].set_devices(devs, on_pick=pick_device)
+        tg = target()
+        can_send = bool(tg)
+        lap_ok = bool(tg and tg[0] == 'lap')
+        for k in ('b_file', 'b_dir', 'b_txt'):
+            set_btn(k, enable=can_send)
+        for k in ('b_view', 'p_lock', 'p_restart', 'p_off', 'p_cancel', 'm_vd', 'm_mute', 'm_vu', 'm_play',
+                  'm_prev', 'm_next'):
+            set_btn(k, enable=lap_ok)
+        set_btn('b_note', enable=bool(isinstance(eng, Controller) and tg and tg[0] == 'lap') or
+                bool(isinstance(eng, Agent) and eng.peer))
+        set_btn('b_note_all', enable=bool(isinstance(eng, Controller) and eng.peers))
+        if W.get('b_start'):
+            if running:
+                set_btn('b_start', text='Dừng', icon='■', kind='err')
+            else:
+                set_btn('b_start', text='Kết nối', icon='▶', kind='ok')
+        if W.get('role_desk'):
+            W['role_desk'].set_kind('primary' if desk else 'ghost')
+            W['role_lap'].set_kind('ghost' if desk else 'primary')
+            W['role_desk'].enable(not running)
+            W['role_lap'].enable(not running)
+        if W.get('nopw'):
+            if pw.get().strip():
+                if W['nopw'].winfo_manager():
+                    W['nopw'].pack_forget()
+            elif not W['nopw'].winfo_manager():
+                W['nopw'].pack(fill='x', padx=t.PAD, pady=(0, 8), before=W['nopw_anchor'])
+        refresh_cmd_buttons()
+        if W.get('nav'):
+            W['nav'].set_footer('Máy này: %s\nIP: %s' % ('Máy chính' if desk else 'PC được điều khiển', ips[0]))
+        show_mode_parts()
+
+    def pick_device(name):
+        target_var.set(name)
+        refresh_ui()
+
+    def show_mode_parts():
+        desk = mode.get() == 'desk'
+        for k in ('desk_only_view', 'desk_only_phone'):
+            f = W.get(k)
+            if f:
+                if desk and not f.winfo_manager():
+                    f.pack(**W[k + '_pk'])
+                elif not desk and f.winfo_manager():
+                    f.pack_forget()
+        hint = W.get('phone_hint')
+        if hint:
+            if desk and hint.winfo_manager():
+                hint.pack_forget()
+            elif not desk and not hint.winfo_manager():
+                hint.pack(fill='x', padx=t.PAD, pady=8)
+        d, l = W.get('desk_opts'), W.get('lap_opts')
+        if d and l:
+            if desk:
+                if l.winfo_manager():
+                    l.pack_forget()
+                if not d.winfo_manager():
+                    d.pack(fill='x')
+            else:
+                if d.winfo_manager():
+                    d.pack_forget()
+                if not l.winfo_manager():
+                    l.pack(fill='x')
+
+    def refresh_cmd_buttons():
+        f = W.get('cmd_frame')
+        if not f:
+            return
+        tg = target()
+        labels = list(tg[1].cmds) if (tg and tg[0] == 'lap') else []
+        sig = (tuple(labels), t.name)
+        if W.get('cmd_sig') == sig:
+            return
+        W['cmd_sig'] = sig
+        for c in f.winfo_children():
+            c.destroy()
+        if not labels:
+            tk.Label(f, text='PC đang chọn chưa có lệnh nào. Trên máy PC, mở Cài đặt rồi điền danh sách "Lệnh mở nhanh".',
+                     bg=t.SURFACE, fg=t.MUTED, font=t.f_small, wraplength=t.px(560), justify='left').pack(anchor='w')
+            return
+        row = None
+        for i, lb in enumerate(labels):
+            if i % 3 == 0:
+                row = tk.Frame(f, bg=t.SURFACE)
+                row.pack(fill='x', pady=3)
+            b = BigButton(row, t, lb, command=lambda i=i: run_cmd(i), kind='accent', width=t.px(210))
+            b.pack(side='left', padx=(0, 8))
 
     def set_level(msg, lv):
         state['lv'] = lv
-        st_var.set(msg)
-        dot.itemconfigure(dot_item, fill=LEVEL_COLOR.get(lv, C_GRAY))
-        t = state['tray']
-        if t and t.ok:
+        state['msg'] = msg
+        tr = state['tray']
+        if tr and tr.ok:
             try:
-                t.nid.szTip = ('iConnect - ' + msg)[:120]
-                shell32.Shell_NotifyIconW(1, ctypes.byref(t.nid))
+                tr.nid.szTip = ('iConnect - ' + msg)[:120]
+                shell32.Shell_NotifyIconW(1, ctypes.byref(tr.nid))
             except Exception:
                 pass
+        if lv == 'ok' and state.get('last_lv') != 'ok' and root.state() != 'withdrawn':
+            toast(msg, 'ok')
+        if lv == 'err' and state.get('last_lv') != 'err':
+            toast(msg, 'err')
+        state['last_lv'] = lv
         refresh_ui()
 
-    def set_running(on):
-        pw_entry.configure(state='disabled' if on else 'normal')
-        if on:
-            mc._outer.pack_forget()
-            tools._outer.pack(fill='x', padx=18, pady=(0, 10), before=orow)
-            start_btn.configure(text='■   Dừng')
-            set_btn_colors(start_btn, C_RED, C_RED_D)
-        else:
-            tools._outer.pack_forget()
-            mc._outer.pack(fill='x', padx=18, pady=(0, 10), before=setup._outer)
-            start_btn.configure(text='▶   Bắt đầu')
-            set_btn_colors(start_btn, C_GREEN, C_GREEN_D)
+    def add_log(m):
+        line = time.strftime('[%H:%M:%S] ') + m
+        logs.append(line)
+        lb = W.get('logbox')
+        if lb:
+            lb.configure(state='normal')
+            lb.insert('end', line + '\n')
+            lb.see('end')
+            lb.configure(state='disabled')
 
     def refresh_qr(force=False):
         eng = state['engine']
-        if not isinstance(eng, Controller):
+        c = W.get('qrc')
+        if not isinstance(eng, Controller) or not c:
             return
         w = eng.web
-        if not force and w.invite_left() >= 60:
+        if not force and w.invite_left() >= 60 and W.get('qr_drawn'):
             return
         ip = ips[0]
         if not ip[0].isdigit():
@@ -2782,30 +3398,51 @@ def main():
         url = 'http://%s:%d/?t=%s' % (ip, WEB_PORT, w.new_invite())
         m = qr_encode(url)
         n = len(m)
-        cell = max(4, int(5 * S))
+        cell = max(5, int(6 * S))
         qz = 2
         px = (n + 2 * qz) * cell
-        qrc.configure(width=px, height=px)
-        qrc.delete('all')
+        c.configure(width=px, height=px)
+        c.delete('all')
         for y in range(n):
             row = m[y]
             for x in range(n):
                 if row[x]:
-                    qrc.create_rectangle((x + qz) * cell, (y + qz) * cell, (x + qz + 1) * cell,
-                                         (y + qz + 1) * cell, fill='black', outline='black')
+                    c.create_rectangle((x + qz) * cell, (y + qz) * cell, (x + qz + 1) * cell,
+                                       (y + qz + 1) * cell, fill='black', outline='black')
+        W['qr_drawn'] = True
         qr_url_var.set('http://%s:%d' % (ip, WEB_PORT))
-    qr_btn.configure(command=lambda: refresh_qr(True))
+
+    def parse_my_cmds():
+        box = W.get('cmds_box')
+        txt = box.get('1.0', 'end') if box else cfg.get('cmds_text', '')
+        return txt
+
+    def save_cmds(*a):
+        txt = parse_my_cmds()
+        cfg['cmds_text'] = txt
+        save_cfg(cfg)
+        eng = state['engine']
+        if isinstance(eng, Agent):
+            eng.cmds = parse_cmds(txt)
+            if eng.peer and not eng.peer.closed:
+                eng.peer.post({'t': 'hello', 'name': socket.gethostname(), 'cmds': [c[0] for c in eng.cmds]})
+        toast('Đã lưu %d lệnh mở nhanh' % len(parse_cmds(txt)), 'ok')
 
     def start_engine():
         if not pw.get().strip():
-            messagebox.showwarning(APP, 'Hãy đặt một mật khẩu (giống nhau trên cả hai máy).')
+            toast('Hãy đặt một mật khẩu (giống nhau trên mọi máy) ở trang Cài đặt.', 'warn', 5000)
+            nav_select('settings')
             return False
         cfg.update(mode=mode.get(), pw=pw.get(), host=host.get().strip(), side=side.get(), edge=edge.get())
         save_cfg(cfg)
         if mode.get() == 'desk':
             eng = Controller(pw.get(), side.get(), edge.get(), log, status)
+            eng.notify = lambda m, k: toast(m, k)
+            eng.on_note = on_note
         else:
             eng = Agent(host.get().strip(), pw.get(), log, status, cfg.get('host_last', ''))
+            eng.cmds = parse_cmds(cfg.get('cmds_text', cmds_text))
+            eng.on_note = on_note
 
             def remember(ip):
                 if cfg.get('host_last') != ip:
@@ -2814,7 +3451,7 @@ def main():
             eng.on_connected = remember
         eng.files.progress = progress
         state['engine'] = eng
-        set_running(True)
+        apply_opts()
         refresh_qr(True)
         set_level('Đang khởi động...', 'wait')
         eng.start()
@@ -2826,7 +3463,9 @@ def main():
         if eng:
             eng.stop()
         state['engine'] = None
-        set_running(False)
+        W['qr_drawn'] = False
+        if W.get('qrc'):
+            W['qrc'].delete('all')
         set_level('Đã dừng', 'idle')
 
     def toggle_run():
@@ -2834,21 +3473,29 @@ def main():
             stop_engine()
         else:
             start_engine()
-    start_btn.configure(command=toggle_run)
+
+    def pick_mode(k):
+        if state['engine']:
+            return
+        mode.set(k)
+        cfg['mode'] = k
+        save_cfg(cfg)
+        refresh_ui()
 
     def send_paths(paths):
-        t = target()
+        tg = target()
         eng = state['engine']
-        if not t:
-            messagebox.showinfo(APP, 'Chưa có máy nào để gửi. Hãy bấm Bắt đầu và chờ trạng thái xanh lá.')
+        if not tg:
+            toast('Chưa có máy nào để gửi. Hãy bấm Kết nối và chờ trạng thái xanh lá.', 'warn')
             return
         if not paths:
             return
-        if t[0] == 'phone':
+        if tg[0] == 'phone':
             eng.web.share(paths)
             add_log('Đang chuẩn bị file cho điện thoại...')
         else:
             eng.files.send_paths(current_peer(), paths)
+            toast('Đang gửi %d mục...' % len(paths), 'info')
 
     def pick_files():
         p = filedialog.askopenfilenames(title='Chọn file cần gửi')
@@ -2865,17 +3512,17 @@ def main():
         os.startfile(RECV_DIR)
 
     def send_text():
-        t = target()
+        tg = target()
         eng = state['engine']
-        if not t:
+        if not tg:
             return
         dlg = tk.Toplevel(root)
         dlg.title('Gửi chữ')
-        dlg.configure(bg=C_BG)
-        dlg.geometry('%dx%d' % (int(460 * S), int(300 * S)))
+        dlg.configure(bg=t.BG)
+        dlg.geometry('%dx%d' % (int(500 * S), int(320 * S)))
         dlg.transient(root)
-        tk.Label(dlg, text='Gõ hoặc dán đoạn chữ cần gửi:', bg=C_BG, fg=C_TEXT, font=f_norm).pack(anchor='w', padx=14, pady=(12, 4))
-        box = tk.Text(dlg, height=8, font=f_norm, relief='solid', bd=1)
+        tk.Label(dlg, text='Gõ hoặc dán đoạn chữ cần gửi:', bg=t.BG, fg=t.TEXT, font=t.f_norm).pack(anchor='w', padx=14, pady=(12, 4))
+        box = tk.Text(dlg, height=8, font=t.f_norm, relief='solid', bd=1, bg=t.SURFACE, fg=t.TEXT, insertbackground=t.TEXT)
         box.pack(fill='both', expand=True, padx=14)
         box.focus_set()
 
@@ -2883,44 +3530,115 @@ def main():
             txt = box.get('1.0', 'end').strip()
             if not txt:
                 return
-            if t[0] == 'phone':
+            if tg[0] == 'phone':
                 eng.web.note = txt
                 add_log('Đã đặt đoạn chữ cho điện thoại, trên điện thoại bấm "Làm mới danh sách".')
             else:
                 peer = current_peer()
                 if peer:
                     peer.post({'t': 'clip', 'text': txt[:MAX_CLIP_TEXT]})
-                    add_log('Đã gửi đoạn chữ, bên kia bấm Ctrl+V để dán.')
+                    toast('Đã gửi chữ, bên kia bấm Ctrl+V để dán', 'ok')
             dlg.destroy()
-        button(dlg, 'Gửi', go, pady=7).pack(pady=12)
+        BigButton(dlg, t, 'Gửi', go, kind='ok', width=t.px(140)).pack(pady=12)
+
+    def send_note(everyone=False):
+        eng = state['engine']
+        txt = note_var.get().strip()
+        if not txt:
+            toast('Hãy gõ nội dung tin nhắn', 'warn')
+            return
+        if isinstance(eng, Controller):
+            tg = target()
+            if everyone:
+                n = eng.send_note(txt)
+                toast('Đã gửi tin tới %d máy PC' % n, 'ok')
+            elif tg and tg[0] == 'lap':
+                eng.send_note(txt, tg[1])
+                toast('Đã gửi tin tới %s' % tg[1].name, 'ok')
+            else:
+                toast('Hãy chọn một máy PC ở danh sách', 'warn')
+                return
+        elif isinstance(eng, Agent):
+            if eng.send_note(txt):
+                toast('Đã gửi tin tới máy chính', 'ok')
+            else:
+                toast('Chưa kết nối với máy chính', 'warn')
+                return
+        note_var.set('')
+
+    def media(action):
+        tg = target()
+        eng = state['engine']
+        if isinstance(eng, Controller) and tg and tg[0] == 'lap':
+            eng.send_media(tg[1], action)
+
+    def run_cmd(i):
+        tg = target()
+        eng = state['engine']
+        if isinstance(eng, Controller) and tg and tg[0] == 'lap':
+            eng.run_cmd(tg[1], i)
+            toast('Đã gửi lệnh mở tới %s' % tg[1].name, 'ok')
 
     def power(action):
-        t = target()
+        tg = target()
         eng = state['engine']
-        if not (t and t[0] == 'lap' and isinstance(eng, Controller)):
+        if not (tg and tg[0] == 'lap' and isinstance(eng, Controller)):
             return
-        info = t[1]
+        info = tg[1]
         names = {'lock': 'khóa màn hình', 'off': 'TẮT MÁY (sau 30 giây)', 'restart': 'KHỞI ĐỘNG LẠI (sau 30 giây)',
                  'cancel': 'hủy lệnh tắt máy / khởi động lại'}
         if action in ('off', 'restart'):
-            if not messagebox.askyesno(APP, 'Bạn chắc chắn muốn %s laptop "%s"?\n\nBạn có thể hủy trong 30 giây '
-                                       'bằng mục "Hủy lệnh tắt máy".' % (names[action], info.name)):
+            if not messagebox.askyesno(APP, 'Bạn chắc chắn muốn %s máy "%s"?\n\nBạn có thể hủy trong 30 giây '
+                                       'bằng nút "Hủy lệnh".' % (names[action], info.name)):
                 return
         info.peer.post({'t': 'pwr', 'a': action})
-        add_log('Đã gửi lệnh %s tới %s' % (names[action], info.name))
+        toast('Đã gửi lệnh %s tới %s' % (names[action], info.name), 'ok')
 
-    pmenu.add_command(label='🔒  Khóa màn hình laptop', command=lambda: power('lock'))
-    pmenu.add_command(label='🔄  Khởi động lại laptop (sau 30 giây)', command=lambda: power('restart'))
-    pmenu.add_command(label='⏻  Tắt máy laptop (sau 30 giây)', command=lambda: power('off'))
-    pmenu.add_separator()
-    pmenu.add_command(label='✖  Hủy lệnh tắt máy / khởi động lại', command=lambda: power('cancel'))
+    # ---- lịch sử clipboard ----
+    def poll_clip():
+        if not hist_on.get():
+            return
+        try:
+            seq = user32.GetClipboardSequenceNumber()
+        except Exception:
+            return
+        if seq == state['seq']:
+            return
+        state['seq'] = seq
+        item = read_clipboard()
+        if item and item[0] == 'text':
+            txt = item[1]
+            if txt and txt.strip() and (not hist or hist[0] != txt):
+                hist.appendleft(txt[:2000])
+                refresh_hist()
 
-    b_file.configure(command=pick_files)
-    b_dir.configure(command=pick_dir)
-    b_txt.configure(command=send_text)
-    b_open.configure(command=open_recv)
+    def refresh_hist():
+        lb = W.get('histbox')
+        if not lb:
+            return
+        lb.delete(0, 'end')
+        for h in hist:
+            one = ' '.join(h.split())
+            lb.insert('end', one[:90] + ('…' if len(one) > 90 else ''))
 
-    # ---------- xem màn hình ----------
+    def hist_paste():
+        lb = W.get('histbox')
+        if not lb:
+            return
+        sel = lb.curselection()
+        if not sel or sel[0] >= len(hist):
+            toast('Hãy chọn một mục trong danh sách', 'warn')
+            return
+        txt = list(hist)[sel[0]]
+        if set_clip_text(txt):
+            state['seq'] = user32.GetClipboardSequenceNumber()
+            toast('Đã đưa lại vào clipboard, bấm Ctrl+V để dán', 'ok')
+
+    def hist_clear():
+        hist.clear()
+        refresh_hist()
+
+    # ---- xem màn hình ----
     view = {'win': None, 'lbl': None, 'img': None, 'sized': False}
 
     def close_view():
@@ -2937,27 +3655,26 @@ def main():
                 eng.request_view(eng.view_info, False)
             except Exception:
                 pass
-        b_view.configure(text='🖥  Xem màn hình laptop')
+        set_btn('b_view', text='Xem màn hình PC', icon='🖥')
 
     def toggle_view():
         eng = state['engine']
         if view['win']:
             close_view()
             return
-        t = target()
-        if not (isinstance(eng, Controller) and t and t[0] == 'lap'):
+        tg = target()
+        if not (isinstance(eng, Controller) and tg and tg[0] == 'lap'):
             return
-        info = t[1]
+        info = tg[1]
         win = tk.Toplevel(root)
         win.title('Màn hình của %s' % info.name)
         win.configure(bg='black')
-        lbl = tk.Label(win, bg='black', text='Đang chờ hình ảnh...', fg='white', font=f_norm)
+        lbl = tk.Label(win, bg='black', text='Đang chờ hình ảnh...', fg='white', font=t.f_norm)
         lbl.pack(fill='both', expand=True)
         win.protocol('WM_DELETE_WINDOW', close_view)
         view['win'], view['lbl'] = win, lbl
-        b_view.configure(text='✖  Đóng xem màn hình')
+        set_btn('b_view', text='Đóng xem màn hình', icon='✖')
         eng.request_view(info, True)
-    b_view.configure(command=toggle_view)
 
     def poll_view():
         eng = state['engine']
@@ -2976,7 +3693,7 @@ def main():
                     pass
         root.after(120, poll_view)
 
-    # ---------- cập nhật OTA ----------
+    # ---- cập nhật OTA ----
     def is_idle():
         eng = state['engine']
         if not eng:
@@ -3010,9 +3727,9 @@ def main():
         eng = state['engine']
         if eng:
             eng.stop()
-        t = state['tray']
-        if t:
-            t.remove()
+        tr = state['tray']
+        if tr:
+            tr.remove()
         try:
             relaunch(['--updated'] + (['--auto'] if was else []))
         except Exception as e:
@@ -3027,8 +3744,6 @@ def main():
                 st, msg = get_updater().check()
                 if st == 'staged':
                     ui_q.put(('upd', 'Đã tải bản %s, sẽ cài khi máy rảnh...' % msg))
-                elif st == 'error':
-                    ui_q.put(('upd', msg))
                 else:
                     ui_q.put(('upd', msg))
             upd_evt.wait(6 * 3600)
@@ -3038,26 +3753,44 @@ def main():
         cfg.update(update_url=upd_url.get().strip())
         save_cfg(cfg)
         if not upd_url.get().strip():
-            messagebox.showinfo(APP, 'Hãy dán địa chỉ kho GitHub (ví dụ https://github.com/tenban/iconnect) vào ô "Kho cập nhật".')
+            toast('Hãy dán địa chỉ kho GitHub vào ô "Kho cập nhật".', 'warn', 5000)
             return
         upd_var.set('Đang kiểm tra bản mới...')
         upd_evt.set()
-    b_upd.configure(command=check_now)
     upd_url.trace_add('write', lambda *a: (cfg.update(update_url=upd_url.get().strip()), save_cfg(cfg)))
 
-    # ---------- tray / thoát ----------
+    # ---- lối tắt ----
+    def make_shortcuts_async(announce=True):
+        def run():
+            try:
+                ok = create_shortcuts()
+            except Exception as e:
+                ok = False
+                log('Không tạo được biểu tượng: %s' % e)
+            cfg['shortcut_done'] = bool(ok)
+            save_cfg(cfg)
+            if announce or not ok:
+                toast('Đã tạo biểu tượng iConnect ngoài màn hình và trong Start Menu' if ok
+                      else 'Chưa tạo được biểu tượng ngoài màn hình', 'ok' if ok else 'warn')
+        threading.Thread(target=run, daemon=True).start()
+
+    # ---- thoát / khay hệ thống ----
     def do_quit():
         state['quit'] = True
         eng = state['engine']
         if eng:
             eng.stop()
-        t = state['tray']
-        if t:
-            t.remove()
+        tr = state['tray']
+        if tr:
+            tr.remove()
         try:
             root.destroy()
         except Exception:
             pass
+
+    def ask_quit():
+        if messagebox.askyesno(APP, 'Thoát hẳn iConnect?\n\nMáy sẽ ngừng chia sẻ chuột, bàn phím và file.'):
+            do_quit()
 
     def show_window():
         root.deiconify()
@@ -3071,11 +3804,361 @@ def main():
         ui_q.put(('cmd', cmd))
 
     def on_close_btn():
-        if state['engine'] and state['tray'] and state['tray'].ok:
+        """Bấm X: ẩn xuống khay hệ thống, ứng dụng vẫn chạy ngầm."""
+        tr = state['tray']
+        if tr and tr.ok:
             root.withdraw()
+            if not cfg.get('tray_tip'):
+                cfg['tray_tip'] = True
+                save_cfg(cfg)
+                messagebox.showinfo(APP, 'iConnect vẫn đang chạy ngầm ở khay hệ thống (góc phải thanh tác vụ, '
+                                    'có thể nằm trong mũi tên ^).\n\nNhấp đúp biểu tượng để mở lại. '
+                                    'Chuột phải biểu tượng, chọn "Thoát hẳn" để tắt hoàn toàn.')
         else:
-            do_quit()
+            root.iconify()
 
+    def popup_note(name, text):
+        try:
+            win = tk.Toplevel(root)
+            win.title('Tin nhắn từ %s' % name)
+            win.configure(bg=t.SURFACE)
+            win.attributes('-topmost', True)
+            ww, wh = int(400 * S), int(190 * S)
+            win.geometry('%dx%d+%d+%d' % (ww, wh, root.winfo_screenwidth() - ww - int(20 * S),
+                                          root.winfo_screenheight() - wh - int(80 * S)))
+            tk.Label(win, text='💬  %s' % name, bg=t.SURFACE, fg=t.PRIMARY, font=t.f_big, anchor='w').pack(fill='x', padx=16, pady=(14, 4))
+            tk.Label(win, text=text, bg=t.SURFACE, fg=t.TEXT, font=t.f_norm, wraplength=ww - int(40 * S),
+                     justify='left', anchor='nw').pack(fill='both', expand=True, padx=16)
+            BigButton(win, t, 'Đã đọc', win.destroy, kind='primary', width=t.px(120)).pack(pady=10)
+            win.after(20000, lambda: win.winfo_exists() and win.destroy())
+            try:
+                import winsound
+                winsound.MessageBeep()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    # ================= dựng giao diện =================
+    def scroll_frame(parent):
+        """Khung cuộn dọc. Trả về khung bên trong để đặt nội dung."""
+        cv = tk.Canvas(parent, bg=t.BG, highlightthickness=0)
+        vs = ttk.Scrollbar(parent, orient='vertical', command=cv.yview)
+        inner = tk.Frame(cv, bg=t.BG)
+        wid = cv.create_window((0, 0), window=inner, anchor='nw')
+        inner.bind('<Configure>', lambda e: cv.configure(scrollregion=cv.bbox('all')))
+        cv.bind('<Configure>', lambda e: cv.itemconfigure(wid, width=e.width))
+        cv.configure(yscrollcommand=vs.set)
+        vs.pack(side='right', fill='y')
+        cv.pack(side='left', fill='both', expand=True)
+
+        def wheel(e):
+            cv.yview_scroll(int(-e.delta / 120), 'units')
+        cv.bind('<Enter>', lambda e: cv.bind_all('<MouseWheel>', wheel))
+        cv.bind('<Leave>', lambda e: cv.unbind_all('<MouseWheel>'))
+        return inner
+
+    def title(parent, text, sub=None):
+        tk.Label(parent, text=text, bg=t.BG, fg=t.TEXT, font=t.f_title, anchor='w').pack(fill='x', padx=t.PAD, pady=(t.PAD, 0))
+        if sub:
+            tk.Label(parent, text=sub, bg=t.BG, fg=t.MUTED, font=t.f_small, anchor='w', justify='left',
+                     wraplength=t.px(700)).pack(fill='x', padx=t.PAD, pady=(0, 8))
+
+    def card(parent, ttl=None, sub=None):
+        c = Card(parent, t, ttl, sub)
+        c.pack(fill='x', padx=t.PAD, pady=(0, t.px(12)))
+        return c
+
+    def lbl(parent, text, muted=False, bold=False, **kw):
+        return tk.Label(parent, text=text, bg=parent.cget('bg'), fg=t.MUTED if muted else t.TEXT,
+                        font=t.f_bold if bold else (t.f_small if muted else t.f_norm), anchor='w', **kw)
+
+    def check(parent, text, var, cmd=None):
+        return tk.Checkbutton(parent, text=text, variable=var, command=cmd, bg=parent.cget('bg'), fg=t.TEXT,
+                              activebackground=parent.cget('bg'), activeforeground=t.TEXT, selectcolor=t.SURFACE2,
+                              font=t.f_norm, anchor='w')
+
+    def entry(parent, var, width=30, show=None):
+        return tk.Entry(parent, textvariable=var, font=t.f_norm, relief='solid', bd=1, width=width, show=show,
+                        bg=t.SURFACE2, fg=t.TEXT, insertbackground=t.TEXT, highlightthickness=0)
+
+    def spin(parent, var, lo, hi, step, width=6):
+        return tk.Spinbox(parent, from_=lo, to=hi, increment=step, textvariable=var, width=width, font=t.f_norm,
+                          bg=t.SURFACE2, fg=t.TEXT, buttonbackground=t.LINE, relief='solid', bd=1,
+                          insertbackground=t.TEXT)
+
+    def build_home(f):
+        title(f, 'Trang chủ', 'Kết nối các máy trong lớp để dùng chung một chuột, một bàn phím.')
+        W['sc'] = StatusCard(f, t)
+        W['sc'].pack(fill='x', padx=t.PAD, pady=(0, t.px(12)))
+        W['nopw'] = tk.Label(f, text='⚠  Chưa đặt mật khẩu. Vào Cài đặt để đặt một mật khẩu giống nhau trên mọi máy.',
+                             bg=t.WARN_L, fg=t.TEXT, font=t.f_small, anchor='w', padx=12, pady=8)
+        W['nopw_anchor'] = anchor = tk.Frame(f, bg=t.BG, height=1)
+        anchor.pack(fill='x')
+        c = card(f, 'Máy này là máy nào?')
+        row = tk.Frame(c.body, bg=t.SURFACE)
+        row.pack(fill='x', pady=(8, 0))
+        W['role_desk'] = BigButton(row, t, 'Máy chính (có chuột, bàn phím)', lambda: pick_mode('desk'), icon='🖥',
+                                   kind='primary', width=t.px(330))
+        W['role_desk'].pack(side='left', padx=(0, 10))
+        W['role_lap'] = BigButton(row, t, 'PC được điều khiển', lambda: pick_mode('lap'), icon='💻',
+                                  kind='ghost', width=t.px(260))
+        W['role_lap'].pack(side='left')
+        row2 = tk.Frame(f, bg=t.BG)
+        row2.pack(fill='x', padx=t.PAD, pady=(0, t.px(12)))
+        W['b_start'] = BigButton(row2, t, 'Kết nối', toggle_run, icon='▶', kind='ok', big=True, width=t.px(240))
+        W['b_start'].pack(side='left', padx=(0, 10))
+        vw = tk.Frame(row2, bg=t.BG)
+        W['desk_only_view'] = vw
+        W['desk_only_view_pk'] = dict(side='left')
+        W['b_view'] = BigButton(vw, t, 'Xem màn hình PC', toggle_view, icon='🖥', kind='accent', big=True, width=t.px(260))
+        W['b_view'].pack()
+        c2 = card(f, 'Các máy đang kết nối', 'Bấm vào một máy để chọn làm nơi gửi file, nhắn tin, điều khiển.')
+        W['devlist'] = DeviceList(c2.body, t)
+        W['devlist'].pack(fill='x')
+
+    def build_share(f):
+        title(f, 'Gửi file', 'Kéo file hoặc thư mục vào ô bên dưới. Có thể gửi cho máy PC hoặc cho điện thoại.')
+        c = card(f)
+        W['drop'] = DropZone(c.body, t)
+        W['drop'].pack(fill='x')
+        trow = tk.Frame(c.body, bg=t.SURFACE)
+        trow.pack(fill='x', pady=(12, 0))
+        lbl(trow, 'Gửi tới:').pack(side='left')
+        W['target_cb'] = ttk.Combobox(trow, textvariable=target_var, state='readonly', width=36, font=t.f_norm)
+        W['target_cb'].pack(side='left', padx=(8, 0))
+        W['target_cb'].bind('<<ComboboxSelected>>', lambda e: refresh_ui())
+        tk.Label(c.body, textvariable=prog_var, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w').pack(fill='x', pady=(10, 2))
+        W['prog_bar'] = ttk.Progressbar(c.body, style='G.Horizontal.TProgressbar', maximum=100, mode='determinate')
+        W['prog_bar'].pack(fill='x')
+        W['prog_bar']['value'] = prog['v']
+        brow = tk.Frame(c.body, bg=t.SURFACE)
+        brow.pack(fill='x', pady=(14, 0))
+        W['b_file'] = BigButton(brow, t, 'Gửi file', pick_files, icon='📄', width=t.px(150))
+        W['b_dir'] = BigButton(brow, t, 'Gửi thư mục', pick_dir, icon='📁', width=t.px(170))
+        W['b_txt'] = BigButton(brow, t, 'Gửi chữ', send_text, icon='💬', width=t.px(140))
+        W['b_open'] = BigButton(brow, t, 'Mở thư mục đã nhận', open_recv, icon='📂', kind='ghost', width=t.px(230))
+        for b in (W['b_file'], W['b_dir'], W['b_txt'], W['b_open']):
+            b.pack(side='left', padx=(0, 8))
+        c2 = card(f, 'Lịch sử clipboard', 'Các đoạn chữ bạn đã sao chép gần đây. Chọn một mục rồi bấm "Dùng lại".')
+        lw = tk.Frame(c2.body, bg=t.SURFACE)
+        lw.pack(fill='x')
+        W['histbox'] = tk.Listbox(lw, height=6, font=t.f_norm, bg=t.SURFACE2, fg=t.TEXT, relief='solid', bd=1,
+                                  selectbackground=t.PRIMARY, selectforeground='white', activestyle='none',
+                                  highlightthickness=0)
+        W['histbox'].pack(fill='x')
+        hb = tk.Frame(c2.body, bg=t.SURFACE)
+        hb.pack(fill='x', pady=(8, 0))
+        BigButton(hb, t, 'Dùng lại', hist_paste, icon='📋', width=t.px(150)).pack(side='left', padx=(0, 8))
+        BigButton(hb, t, 'Xóa lịch sử', hist_clear, kind='ghost', width=t.px(150)).pack(side='left')
+        refresh_hist()
+
+    def build_tools(f):
+        title(f, 'Công cụ lớp học', 'Nhắn tin, chỉnh âm thanh, mở nhanh bài giảng và điều khiển nguồn các máy PC.')
+        c = card(f, 'Nhắn tin', 'Tin hiện ngay trên màn hình máy nhận, kèm tiếng báo.')
+        e = entry(c.body, note_var, width=60)
+        e.pack(fill='x', pady=(6, 8), ipady=4)
+        e.bind('<Return>', lambda ev: send_note(False))
+        r = tk.Frame(c.body, bg=t.SURFACE)
+        r.pack(fill='x')
+        W['b_note'] = BigButton(r, t, 'Gửi máy đang chọn', lambda: send_note(False), icon='💬', width=t.px(240))
+        W['b_note'].pack(side='left', padx=(0, 8))
+        W['b_note_all'] = BigButton(r, t, 'Gửi tất cả PC', lambda: send_note(True), icon='📢', kind='accent', width=t.px(220))
+        W['b_note_all'].pack(side='left')
+        c2 = card(f, 'Âm lượng và nhạc trên PC đang chọn')
+        r2 = tk.Frame(c2.body, bg=t.SURFACE)
+        r2.pack(fill='x', pady=(6, 0))
+        for key, txt, ic, act in (('m_vd', 'Nhỏ', '🔉', 'vol_down'), ('m_mute', 'Tắt tiếng', '🔇', 'mute'),
+                                  ('m_vu', 'Lớn', '🔊', 'vol_up'), ('m_prev', '', '⏮', 'prev'),
+                                  ('m_play', '', '⏯', 'play'), ('m_next', '', '⏭', 'next')):
+            W[key] = BigButton(r2, t, txt, lambda a=act: media(a), icon=ic, kind='ghost', width=t.px(120 if txt else 70))
+            W[key].pack(side='left', padx=(0, 6))
+        c3 = card(f, 'Mở nhanh trên PC đang chọn', 'Danh sách do chính máy PC đó cài đặt, máy chính chỉ chọn được những mục này.')
+        W['cmd_frame'] = tk.Frame(c3.body, bg=t.SURFACE)
+        W['cmd_frame'].pack(fill='x', pady=(6, 0))
+        W['cmd_sig'] = None
+        c4 = card(f, 'Nguồn máy PC đang chọn')
+        r4 = tk.Frame(c4.body, bg=t.SURFACE)
+        r4.pack(fill='x', pady=(6, 0))
+        W['p_lock'] = BigButton(r4, t, 'Khóa màn hình', lambda: power('lock'), icon='🔒', width=t.px(190))
+        W['p_restart'] = BigButton(r4, t, 'Khởi động lại', lambda: power('restart'), icon='🔄', kind='accent', width=t.px(190))
+        W['p_off'] = BigButton(r4, t, 'Tắt máy', lambda: power('off'), icon='⏻', kind='err', width=t.px(150))
+        W['p_cancel'] = BigButton(r4, t, 'Hủy lệnh', lambda: power('cancel'), icon='✖', kind='ghost', width=t.px(150))
+        for b in (W['p_lock'], W['p_restart'], W['p_off'], W['p_cancel']):
+            b.pack(side='left', padx=(0, 8))
+        lbl(c4.body, 'Tắt máy và khởi động lại có 30 giây để hủy.', muted=True).pack(fill='x', pady=(8, 0))
+
+    def build_phone(f):
+        title(f, 'Điện thoại', 'Quét mã QR để gửi và nhận file, điều khiển trình chiếu bằng điện thoại (iPhone hoặc Android).')
+        pf = tk.Frame(f, bg=t.BG)
+        W['desk_only_phone'] = pf
+        W['desk_only_phone_pk'] = dict(fill='x')
+        c = Card(pf, t)
+        c.pack(fill='x', padx=t.PAD, pady=(0, t.px(12)))
+        row = tk.Frame(c.body, bg=t.SURFACE)
+        row.pack(fill='x')
+        W['qrc'] = tk.Canvas(row, bg='white', highlightthickness=1, highlightbackground=t.LINE)
+        W['qrc'].pack(side='left', padx=(0, 18))
+        col = tk.Frame(row, bg=t.SURFACE)
+        col.pack(side='left', fill='both', expand=True)
+        tk.Label(col, text='Quét mã bằng camera điện thoại', bg=t.SURFACE, fg=t.ACCENT, font=t.f_big, anchor='w').pack(fill='x')
+        for i, s_ in enumerate(('Điện thoại và máy tính dùng cùng Wi-Fi.', 'Mở camera, hướng vào mã QR, bấm vào liên kết hiện ra.',
+                                'Gửi ảnh, file lên máy tính hoặc tải file về. Có cả nút điều khiển trình chiếu.')):
+            tk.Label(col, text='%d.  %s' % (i + 1, s_), bg=t.SURFACE, fg=t.TEXT, font=t.f_norm, anchor='w',
+                     justify='left', wraplength=t.px(420)).pack(fill='x', pady=2)
+        tk.Label(col, textvariable=qr_url_var, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w').pack(fill='x', pady=(8, 0))
+        BigButton(col, t, 'Tạo mã QR mới', lambda: refresh_qr(True), icon='🔄', kind='accent', width=t.px(200)).pack(anchor='w', pady=(8, 0))
+        tk.Label(col, text='Mã tự đổi sau 10 phút để an toàn.', bg=t.SURFACE, fg=t.MUTED, font=t.f_small).pack(anchor='w', pady=(6, 0))
+        W['phone_hint'] = tk.Label(f, text='Trang này dành cho Máy chính. Máy PC được điều khiển không dùng mã QR.',
+                                   bg=t.BG, fg=t.MUTED, font=t.f_norm)
+
+    def build_settings(f):
+        title(f, 'Cài đặt')
+        c = card(f, 'Kết nối')
+        lbl(c.body, 'Mật khẩu chung (đặt giống nhau trên mọi máy)').pack(fill='x', pady=(6, 0))
+        pr = tk.Frame(c.body, bg=t.SURFACE)
+        pr.pack(fill='x', pady=(4, 0))
+        W['pw_entry'] = entry(pr, pw, width=28, show='•')
+        W['pw_entry'].pack(side='left', ipady=4)
+        check(pr, 'Hiện mật khẩu', showpw, lambda: W['pw_entry'].configure(show='' if showpw.get() else '•')).pack(side='left', padx=10)
+        pw.trace_add('write', lambda *a: (cfg.update(pw=pw.get()), save_cfg(cfg)))
+        dopts = tk.Frame(c.body, bg=t.SURFACE)
+        W['desk_opts'] = dopts
+        lbl(dopts, 'Địa chỉ IP của máy chính (máy PC tự tìm được, chỉ cần khi nối qua Internet):', muted=True).pack(fill='x', pady=(10, 0))
+        tk.Label(dopts, text='    '.join(ips), bg=t.SURFACE2, fg=t.OK, font=t.f_bold, anchor='w', padx=8, pady=6).pack(fill='x', pady=(2, 8))
+        sr = tk.Frame(dopts, bg=t.SURFACE)
+        sr.pack(fill='x')
+        lbl(sr, 'PC 1 đặt ở bên nào của máy chính?').pack(side='left')
+        W['side_btns'] = {}
+
+        def pick_side(v):
+            side.set(v)
+            save_opts()
+            for k, b in W['side_btns'].items():
+                b.set_kind('primary' if k == v else 'ghost')
+        for k, text in (('left', '◀  Bên trái'), ('right', 'Bên phải  ▶')):
+            b = BigButton(sr, t, text, lambda v=k: pick_side(v), kind='primary' if side.get() == k else 'ghost', width=t.px(150))
+            b.pack(side='left', padx=(10, 0))
+            W['side_btns'][k] = b
+        check(dopts, 'Chuyển sang máy PC khi đưa chuột sát mép màn hình', edge).pack(fill='x', pady=(8, 0))
+        orow = tk.Frame(dopts, bg=t.SURFACE)
+        orow.pack(fill='x', pady=(4, 0))
+        lbl(orow, 'Chặn ở góc màn hình:').pack(side='left')
+        spin(orow, corner, 0, 300, 10).pack(side='left', padx=6)
+        lbl(orow, 'px     Chờ ở mép trước khi chuyển:').pack(side='left', padx=(10, 0))
+        spin(orow, delay, 0, 2000, 50).pack(side='left', padx=6)
+        lbl(orow, 'ms').pack(side='left')
+        check(dopts, 'Tự tắt chuyển chuột khi máy đang chạy toàn màn hình (PowerPoint, video)', pause_fs).pack(fill='x', pady=(4, 0))
+        lopts = tk.Frame(c.body, bg=t.SURFACE)
+        W['lap_opts'] = lopts
+        lbl(lopts, 'Địa chỉ IP máy chính (để TRỐNG = tự động tìm trong mạng)').pack(fill='x', pady=(10, 0))
+        entry(lopts, host, width=28).pack(anchor='w', pady=(4, 0), ipady=4)
+        check(lopts, 'Giữ máy không tắt màn hình, không ngủ khi đang kết nối', keep_awake).pack(fill='x', pady=(8, 0))
+        c2 = card(f, 'Lệnh mở nhanh (dành cho máy PC được điều khiển)',
+                  'Mỗi dòng: Tên nút | đường dẫn hoặc địa chỉ web. Máy chính chỉ chọn được các dòng này, không gõ lệnh tùy ý.')
+        W['cmds_box'] = tk.Text(c2.body, height=5, font=t.f_norm, relief='solid', bd=1, bg=t.SURFACE2, fg=t.TEXT,
+                                insertbackground=t.TEXT, wrap='none')
+        W['cmds_box'].insert('1.0', cfg.get('cmds_text', cmds_text))
+        W['cmds_box'].pack(fill='x', pady=(6, 6))
+        BigButton(c2.body, t, 'Lưu danh sách', save_cmds, icon='💾', width=t.px(190)).pack(anchor='w')
+        c3 = card(f, 'Khởi động và cập nhật')
+        check(c3.body, 'Tự chạy cùng Windows (thu nhỏ xuống khay và tự kết nối)', startup, lambda: set_startup(startup.get())).pack(fill='x')
+        check(c3.body, 'Tự động tìm và kết nối ngay khi mở iConnect', autostart,
+              lambda: (cfg.update(autostart=autostart.get()), save_cfg(cfg))).pack(fill='x')
+        check(c3.body, 'Tự cập nhật ngầm khi có bản mới (qua GitHub, có kiểm tra chữ ký số)', auto_upd,
+              lambda: (cfg.update(auto_update=auto_upd.get()), save_cfg(cfg))).pack(fill='x')
+        check(c3.body, 'Lưu lịch sử clipboard (chỉ lưu trong bộ nhớ, tắt ứng dụng là mất)', hist_on).pack(fill='x')
+        ur = tk.Frame(c3.body, bg=t.SURFACE)
+        ur.pack(fill='x', pady=(8, 0))
+        lbl(ur, 'Kho cập nhật GitHub:').pack(side='left')
+        entry(ur, upd_url, width=38).pack(side='left', padx=8, ipady=3)
+        BigButton(ur, t, 'Kiểm tra bản mới', check_now, kind='ghost', width=t.px(190)).pack(side='left')
+        tk.Label(c3.body, textvariable=upd_var, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w').pack(fill='x', pady=(4, 0))
+        c4 = card(f, 'Giao diện và biểu tượng')
+        r4 = tk.Frame(c4.body, bg=t.SURFACE)
+        r4.pack(fill='x', pady=(6, 0))
+        BigButton(r4, t, 'Đổi sáng / tối', toggle_theme, icon='🌓', kind='ghost', width=t.px(190)).pack(side='left', padx=(0, 8))
+        BigButton(r4, t, 'Tạo biểu tượng ngoài màn hình', lambda: make_shortcuts_async(True), icon='🖼', kind='ghost', width=t.px(310)).pack(side='left', padx=(0, 8))
+        BigButton(r4, t, 'Thoát hẳn', ask_quit, icon='⏻', kind='err', width=t.px(150)).pack(side='left')
+        c5 = card(f, 'Phím tắt trên máy chính')
+        KeyHint(c5.body, t, [('Ctrl+Alt+F12', 'Chuyển qua / về máy PC'), ('Ctrl+Alt+1 … 9', 'Chọn máy PC số 1 … 9'),
+                             ('Ctrl+Alt+0', 'Về máy chính'), ('Ctrl+Alt+L', 'Khóa chuột ở máy chính'),
+                             ('Ctrl+Alt+P', 'Chế độ trình chiếu (tắt tự chuyển)')]).pack(anchor='w', pady=(6, 0))
+        c6 = card(f, 'Nhật ký hoạt động')
+        W['logbox'] = tk.Text(c6.body, height=9, state='disabled', wrap='word', font=t.f_small, relief='solid', bd=1,
+                              bg=t.SURFACE2, fg=t.TEXT)
+        W['logbox'].pack(fill='x', pady=(6, 0))
+        W['logbox'].configure(state='normal')
+        for line in logs:
+            W['logbox'].insert('end', line + '\n')
+        W['logbox'].see('end')
+        W['logbox'].configure(state='disabled')
+
+    def build_about(f):
+        title(f, 'Giới thiệu')
+        c = card(f)
+        tk.Label(c.body, text='iConnect', bg=t.SURFACE, fg=t.PRIMARY, font=(t.family, int(30), 'bold')).pack(anchor='w')
+        tk.Label(c.body, text='Một chuột, một bàn phím, nhiều máy tính', bg=t.SURFACE, fg=t.MUTED, font=t.f_norm).pack(anchor='w', pady=(0, 10))
+        tk.Label(c.body, text='Phiên bản %s' % APP_VERSION, bg=t.SURFACE, fg=t.TEXT, font=t.f_bold).pack(anchor='w')
+        tk.Label(c.body, text='Tác giả: %s' % AUTHOR, bg=t.SURFACE, fg=t.TEXT, font=t.f_norm, wraplength=t.px(620),
+                 justify='left').pack(anchor='w', pady=(6, 0))
+        tk.Label(c.body, text='Điện thoại: %s' % AUTHOR_PHONE, bg=t.SURFACE, fg=t.TEXT, font=t.f_norm).pack(anchor='w')
+        tk.Label(c.body, text='Dùng chung chuột, bàn phím, clipboard và file giữa các máy PC trong lớp. '
+                 'Dữ liệu được mã hóa. Có thể gửi file bằng điện thoại qua mã QR.', bg=t.SURFACE, fg=t.MUTED,
+                 font=t.f_small, wraplength=t.px(620), justify='left').pack(anchor='w', pady=(10, 0))
+
+    ITEMS = [('home', '🏠', 'Trang chủ', 'Ctrl+1'), ('share', '📤', 'Gửi file', 'Ctrl+2'),
+             ('tools', '🧰', 'Công cụ', 'Ctrl+3'), ('phone', '📱', 'Điện thoại', 'Ctrl+4'),
+             ('settings', '⚙', 'Cài đặt', 'Ctrl+5'), ('about', 'ℹ', 'Giới thiệu', 'F1')]
+    BUILDERS = {'home': build_home, 'share': build_share, 'tools': build_tools, 'phone': build_phone,
+                'settings': build_settings, 'about': build_about}
+
+    def nav_select(key):
+        if W.get('nav'):
+            W['nav'].select(key)
+
+    def on_page(key):
+        state['page'] = key
+        W['pages'].show(key)
+        if key == 'phone':
+            refresh_qr(False)
+        refresh_ui()
+
+    def build_ui():
+        for c in list(root.winfo_children()):
+            if not isinstance(c, tk.Toplevel):
+                c.destroy()
+        for k in list(W):
+            W.pop(k)
+        t.apply(root)
+        shell = tk.Frame(root, bg=t.BG)
+        shell.pack(fill='both', expand=True)
+        W['shell'] = shell
+        host_f = tk.Frame(shell, bg=t.BG)
+        W['pages'] = Pages(host_f)
+        W['nav'] = SideNav(shell, t, ITEMS, on_page)
+        W['nav'].pack(side='left', fill='y')
+        host_f.pack(side='left', fill='both', expand=True)
+        for key, _, _, _ in ITEMS:
+            pf = W['pages'].add(key)
+            BUILDERS[key](scroll_frame(pf))
+        W['toast'] = Toast(root, t)
+        if not state['dnd']:
+            try:
+                state['dnd'] = enable_dnd(root, send_paths)
+            except Exception as e:
+                log('Không bật được kéo-thả: %s' % e)
+        W['nav'].select(state['page'])
+        refresh_ui()
+        refresh_qr(True)
+
+    def toggle_theme():
+        t.toggle()
+        cfg['theme'] = t.name
+        save_cfg(cfg)
+        root.after(50, build_ui)
+
+    # ---- vòng lặp giao diện ----
     def pump():
         try:
             while True:
@@ -3087,8 +4170,20 @@ def main():
                 elif k == 'upd':
                     upd_var.set('Phiên bản %s · %s' % (APP_VERSION, v))
                 elif k == 'prog':
-                    prog_bar['value'] = max(0, min(100, v[0] * 100))
+                    prog['v'] = max(0, min(100, v[0] * 100))
+                    if W.get('prog_bar'):
+                        W['prog_bar']['value'] = prog['v']
                     prog_var.set(v[1])
+                    if v[0] >= 1 and v[1]:
+                        toast(v[1], 'ok')
+                elif k == 'toast':
+                    if W.get('toast') and root.state() != 'withdrawn':
+                        msg, kind = v[0], v[1]
+                        ms = v[2] if len(v) > 2 else 3500
+                        W['toast'].show(msg, kind, ms)
+                elif k == 'note':
+                    add_log('Tin nhắn từ %s: %s' % v)
+                    popup_note(*v)
                 elif k == 'cmd':
                     if v == 'open':
                         show_window()
@@ -3102,6 +4197,7 @@ def main():
     def tick():
         refresh_ui()
         refresh_qr()
+        poll_clip()
         u = state['upd']
         if u and u.pending:
             if not auto_upd.get() and state.get('asked') != u.pending[1]:
@@ -3112,23 +4208,24 @@ def main():
                 apply_update()
         root.after(1000, tick)
 
+    # ---- phím tắt ----
+    for i, (key, _, _, _) in enumerate(ITEMS[:5]):
+        root.bind('<Control-Key-%d>' % (i + 1), lambda e, k=key: nav_select(k))
+    root.bind('<F1>', lambda e: nav_select('about'))
+    root.bind('<Control-q>', lambda e: ask_quit())
+
     root.protocol('WM_DELETE_WINDOW', on_close_btn)
-    show_mode()
-    tools._outer.pack_forget()
-    set_level('Chưa chạy', 'idle')
+    build_ui()
     pump()
     tick()
     poll_view()
     log('File nhận được lưu tại: %s' % RECV_DIR)
-    try:
-        state['dnd'] = enable_dnd(root, send_paths)
-    except Exception as e:
-        log('Không bật được kéo-thả: %s' % e)
-    state['tray'] = Tray('iConnect', on_tray)
-
+    state['tray'] = Tray('iConnect', on_tray, ensure_icon_file())
     threading.Thread(target=update_worker, daemon=True).start()
     if updated:
         log('Đã cập nhật lên phiên bản %s' % APP_VERSION)
+    if not cfg.get('shortcut_done'):
+        root.after(3000, lambda: make_shortcuts_async(False))
     if (auto or autostart.get()) and pw.get().strip():
         if auto:
             if state['tray'] and state['tray'].ok:

@@ -1,7 +1,7 @@
 {
-  "version": "3.3.0",
+  "version": "3.4.0",
   "file": "iconnect.py",
-  "sha256": "b4d1471bf67ca328f674b4acac16f12b3f416eac9bfba412bf0f70cc44953dea",
-  "sig": "0a584e1036f5022f4f5e0551ee94d0d6ad38d771bec2517a478f355c46da5498ca793b4780405a97a451651a53de89aeaa13a4769e06c144adaeb3aa1184620c",
-  "notes": "iConnect 3.3.0 - ban dau"
+  "sha256": "faa0a92a3dfc37e2cf79ff212a9b6423e3dca6d68c9bbe2a8a1195b1b5bf2422",
+  "sig": "73ea3045a4626551294b1467b719bbcb2b9a9e3973746d69dfaea7471096a9ea4d9219a3f2a54e2236b7dc1de79d511131fc86c2f61901b4e9abd35fbb7de609",
+  "notes": "iConnect 3.4.0 - giao dien moi, ghi PC 1/PC 2, chay ngam, bieu tuong, tinh nang lop hoc"
 }
