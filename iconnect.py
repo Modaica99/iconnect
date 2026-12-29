@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.4.2'
+APP_VERSION = '3.5.0'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -46,6 +46,7 @@ MAX_CLIP_IMG = 64 * 1024 * 1024
 MAX_CLIP_FILES = 500 * 1024 * 1024
 EDGE_INSET = 40
 VIEW_WIDTH = 960
+CAST_WIDTH = 1280
 WEB_PORT = 52527
 AUTHOR = 'Nguyễn Đình Ngân - Giáo viên Tin học - Trường THCS Bắc Từ Liêm'
 AUTHOR_PHONE = '0375470786'
@@ -1642,6 +1643,7 @@ class PeerInfo:
         self.ip = ip
         self.name = ip
         self.cmds = []
+        self.apps = []
 
 
 class Controller:
@@ -1668,6 +1670,8 @@ class Controller:
         self.view_info = None
         self.view_prev = None
         self.view_frame = None
+        self.casting = False
+        self.cast_targets = []
         self.locked = False          # Ctrl+Alt+L: khóa chuột ở máy này
         self.present = False         # Ctrl+Alt+P: chế độ trình chiếu (tắt tự chuyển mép)
         self.opts = {'corner': 60, 'delay': 0, 'fs': True}
@@ -1725,6 +1729,7 @@ class Controller:
 
     def stop(self):
         self.running = False
+        self.casting = False
         self.remote = False
         self.web.stop()
         for info in list(self.peers):
@@ -1816,6 +1821,7 @@ class Controller:
         if t == 'hello':
             info.name = str(hdr.get('name', info.ip))[:40]
             info.cmds = [str(c)[:40] for c in (hdr.get('cmds') or [])][:20]
+            info.apps = [str(c)[:40] for c in (hdr.get('apps') or [])][:20]
             self.log('Máy PC "%s" (%s) sẵn sàng' % (info.name, info.ip))
             self._refresh_status()
         elif t == 'back':
@@ -1851,6 +1857,76 @@ class Controller:
     def run_cmd(self, info, idx):
         if info and info.peer and not info.peer.closed:
             info.peer.post({'t': 'run', 'i': int(idx)})
+
+    # --- chiếu màn hình máy chính lên các máy PC ---
+    def cast_start(self, infos):
+        self.cast_targets = [i for i in infos if i and i.peer and not i.peer.closed]
+        if not self.cast_targets:
+            return 0
+        for i in self.cast_targets:
+            i.peer.post({'t': 'cast', 'on': 1})
+        if not self.casting:
+            self.casting = True
+            threading.Thread(target=self._cast_loop, daemon=True).start()
+        return len(self.cast_targets)
+
+    def cast_stop(self):
+        self.casting = False
+        for i in list(self.peers):
+            try:
+                if i.peer and not i.peer.closed:
+                    i.peer.post({'t': 'cast', 'on': 0})
+            except Exception:
+                pass
+        self.cast_targets = []
+
+    def _cast_loop(self):
+        prev, n, seen = None, 0, set()
+        try:
+            while self.casting and self.running:
+                t0 = time.time()
+                targets = [i for i in self.cast_targets if i.peer and not i.peer.closed]
+                if not targets:
+                    break
+                w, h, cur = grab_screen(CAST_WIDTH)
+                kf = None
+                df = frame_encode(cur, prev) if prev is not None and n % 30 else None
+                for i in targets:
+                    if df is not None and id(i) in seen:
+                        key, data = df
+                    else:
+                        if kf is None:
+                            kf = frame_encode(cur, None)
+                        key, data = kf
+                        seen.add(id(i))
+                    i.peer.send({'t': 'cs', 'w': w, 'h': h, 'k': key}, data)
+                prev = cur
+                n += 1
+                time.sleep(max(0.05, 0.25 - (time.time() - t0)))
+        except Exception as e:
+            self.log('Dừng chiếu màn hình: %s' % e)
+        finally:
+            self.casting = False
+
+    # --- mở / đóng chương trình hàng loạt ---
+    def broadcast(self, msg):
+        n = 0
+        for i in list(self.peers):
+            if i.peer and not i.peer.closed:
+                i.peer.post(msg)
+                n += 1
+        return n
+
+    def open_url_all(self, url):
+        if not re.match(r'^https?://[^\s]+$', url or ''):
+            return 0
+        return self.broadcast({'t': 'url', 'u': url[:500]})
+
+    def run_label_all(self, label):
+        return self.broadcast({'t': 'runl', 'l': label[:40]})
+
+    def close_app_all(self, label, force=False):
+        return self.broadcast({'t': 'close', 'l': label[:40], 'f': 1 if force else 0})
 
     def phone_rc(self, o):
         """Điện thoại điều khiển máy chính: phím trình chiếu, chuột cảm ứng, âm lượng."""
@@ -2105,12 +2181,25 @@ class Agent:
         self.on_note = None          # hàm(tên máy, nội dung)
         self.keep_awake = True       # giữ máy không tắt màn hình khi đang kết nối
         self.cmds = []               # [(nhãn, đường dẫn/URL)] danh sách lệnh được phép mở từ máy chính
+        self.apps = []               # [(nhãn, [tên tiến trình.exe])] chương trình cho phép máy chính đóng
+        self.cast_on = False
+        self.cast_gen = 0
+        self.cast_prev = None
+        self.cast_frame = None
 
     def status(self, msg, lv='wait'):
         self.status_cb(msg, lv)
 
     def names(self):
         return []
+
+    def hello(self):
+        return {'t': 'hello', 'name': socket.gethostname(), 'cmds': [c[0] for c in self.cmds],
+                'apps': [a[0] for a in self.apps]}
+
+    def take_cast(self):
+        f, self.cast_frame = self.cast_frame, None
+        return f
 
     def send_note(self, text):
         if self.peer and not self.peer.closed:
@@ -2181,7 +2270,7 @@ class Agent:
                 self._closed_evt.clear()
                 self.peer = Peer(s, self.on_msg, self.on_close, keys)
                 self.peer.start()
-                self.peer.post({'t': 'hello', 'name': socket.gethostname(), 'cmds': [c[0] for c in self.cmds]})
+                self.peer.post(self.hello())
                 self.log('Đã kết nối máy chính %s (đã mã hóa)' % ip)
                 self.status('Đã kết nối máy chính (%s)' % ip, 'ok')
                 if self.keep_awake and IS_WIN:
@@ -2202,6 +2291,7 @@ class Agent:
         if peer is self.peer:
             self.peer = None
             self.share_gen += 1
+            self.cast_on = False
             self._deactivate()
             self.files.abort_peer(peer)
             if self.running:
@@ -2256,6 +2346,38 @@ class Agent:
                 inject_key(k, 0, 1, False)
         elif t == 'run':
             self._run_cmd(hdr.get('i'))
+        elif t == 'cast':
+            self.cast_on = bool(hdr.get('on'))
+            self.cast_prev = self.cast_frame = None
+            if self.cast_on:
+                self.cast_gen += 1
+                self.log('Máy chính bắt đầu chiếu màn hình')
+        elif t == 'cs':
+            if self.cast_on:
+                try:
+                    w, h = int(hdr['w']), int(hdr['h'])
+                    if 0 < w * h <= 4000 * 2500:
+                        cur = frame_decode(payload, hdr['k'], self.cast_prev, w * h * 3)
+                        self.cast_prev = cur
+                        self.cast_frame = (w, h, bgr_to_ppm(cur, w, h))
+                except Exception:
+                    self.cast_prev = None
+        elif t == 'url':
+            u = str(hdr.get('u', ''))
+            if re.match(r'^https?://[^\s]+$', u):
+                try:
+                    os.startfile(u)
+                    self.log('Máy chính yêu cầu mở trang web: %s' % u[:80])
+                except Exception as e:
+                    self.log('Không mở được trang web: %s' % e)
+        elif t == 'runl':
+            lb = str(hdr.get('l', ''))
+            for i, (label, _) in enumerate(self.cmds):
+                if label == lb:
+                    self._run_cmd(i)
+                    break
+        elif t == 'close':
+            self._close_app(str(hdr.get('l', '')), bool(hdr.get('f')))
         elif t == 'm' and self.active:
             self._move(hdr['dx'], hdr['dy'])
         elif t == 'b' and self.active:
@@ -2282,6 +2404,21 @@ class Agent:
             inject_key(vk, sc, ex, bool(hdr['d']))
         else:
             self.files.handle(hdr, payload, self.peer)
+
+    def _close_app(self, label, force):
+        for lb, names in self.apps:
+            if lb != label:
+                continue
+            for n in names:
+                if not re.match(r'^[\w.-]+\.exe$', n, re.I):
+                    continue
+                try:
+                    subprocess.Popen(['taskkill', '/IM', n, '/T'] + (['/F'] if force else []),
+                                     creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception as e:
+                    self.log('Không đóng được %s: %s' % (n, e))
+            self.log('Máy chính yêu cầu đóng: %s%s' % (label, ' (ép đóng)' if force else ''))
+            return
 
     def _run_cmd(self, i):
         try:
@@ -3113,6 +3250,22 @@ def parse_cmds(text):
     return out
 
 
+def parse_apps(text):
+    """Mỗi dòng: Nhãn | tên1.exe, tên2.exe. Chỉ những chương trình này mới được máy chính yêu cầu đóng."""
+    out = []
+    for line in (text or '').splitlines():
+        if '|' not in line:
+            continue
+        a, _, b = line.partition('|')
+        names = [x.strip() for x in b.split(',') if re.match(r'^[\w.-]+\.exe$', x.strip(), re.I)]
+        if a.strip() and names and len(out) < 20:
+            out.append((a.strip()[:40], names))
+    return out
+
+
+DEFAULT_APPS = 'Trình duyệt web | chrome.exe, msedge.exe, firefox.exe\nScratch | Scratch 3.exe, scratch.exe\nNotepad | notepad.exe'
+
+
 def main():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
@@ -3195,6 +3348,9 @@ def main():
     showpw = tk.BooleanVar(value=False)
     target_var = tk.StringVar()
     note_var = tk.StringVar()
+    url_var = tk.StringVar()
+    force_var = tk.BooleanVar(value=False)
+    cast = {'win': None, 'lbl': None, 'img': None, 'gen': 0, 'dismissed': 0}
     prog_var = tk.StringVar(value='Chưa có file nào đang truyền')
     qr_url_var = tk.StringVar()
     PHONE = '📱 Điện thoại (trang web)'
@@ -3313,6 +3469,13 @@ def main():
             elif not W['nopw'].winfo_manager():
                 W['nopw'].pack(fill='x', padx=t.PAD, pady=(0, 8), before=W['nopw_anchor'])
         refresh_cmd_buttons()
+        refresh_bulk()
+        many = bool(isinstance(eng, Controller) and eng.peers)
+        for k in ('b_cast_sel',):
+            set_btn(k, enable=lap_ok)
+        for k in ('b_cast_all', 'b_url_all'):
+            set_btn(k, enable=many)
+        set_btn('b_cast_stop', enable=bool(isinstance(eng, Controller) and eng.casting))
         if W.get('nav'):
             W['nav'].set_footer('Máy này: %s\nIP: %s\n\nTác giả:\nNguyễn Đình Ngân\nGV Tin học - THCS Bắc Từ Liêm\nĐT: %s' %
                                 ('Máy chính' if desk else 'PC được điều khiển', ips[0], AUTHOR_PHONE))
@@ -3373,6 +3536,36 @@ def main():
                 row.pack(fill='x', pady=3)
             b = BigButton(row, t, lb, command=lambda i=i: run_cmd(i), kind='accent', width=t.px(210))
             b.pack(side='left', padx=(0, 8))
+
+    def refresh_bulk():
+        eng = state['engine']
+        opens, closes = [], []
+        if isinstance(eng, Controller):
+            for i in eng.peers:
+                for c in i.cmds:
+                    if c not in opens:
+                        opens.append(c)
+                for c in i.apps:
+                    if c not in closes:
+                        closes.append(c)
+        sig = (tuple(opens), tuple(closes), t.name)
+        if W.get('bulk_sig') == sig or not W.get('bulk_open'):
+            return
+        W['bulk_sig'] = sig
+        for fr, labels, fn, kind, pre, empty in (
+                (W['bulk_open'], opens, bulk_open, 'accent', 'Mở: ', 'Chưa có PC nào khai báo lệnh mở nhanh (Cài đặt trên máy PC).'),
+                (W['bulk_close'], closes, bulk_close, 'err', 'Đóng: ', 'Chưa có PC nào khai báo chương trình cho phép đóng (Cài đặt trên máy PC).')):
+            for c in fr.winfo_children():
+                c.destroy()
+            if not labels:
+                tk.Label(fr, text=empty, bg=t.SURFACE, fg=t.MUTED, font=t.f_small, anchor='w').pack(fill='x')
+                continue
+            row = None
+            for i, lb in enumerate(labels):
+                if i % 3 == 0:
+                    row = tk.Frame(fr, bg=t.SURFACE)
+                    row.pack(fill='x', pady=3)
+                BigButton(row, t, pre + lb, command=lambda lb=lb, fn=fn: fn(lb), kind=kind, width=t.px(230)).pack(side='left', padx=(0, 8))
 
     def set_level(msg, lv):
         state['lv'] = lv
@@ -3437,14 +3630,18 @@ def main():
 
     def save_cmds(*a):
         txt = parse_my_cmds()
+        box = W.get('apps_box')
+        atxt = box.get('1.0', 'end') if box else cfg.get('apps_text', DEFAULT_APPS)
         cfg['cmds_text'] = txt
+        cfg['apps_text'] = atxt
         save_cfg(cfg)
         eng = state['engine']
         if isinstance(eng, Agent):
             eng.cmds = parse_cmds(txt)
+            eng.apps = parse_apps(atxt)
             if eng.peer and not eng.peer.closed:
-                eng.peer.post({'t': 'hello', 'name': socket.gethostname(), 'cmds': [c[0] for c in eng.cmds]})
-        toast('Đã lưu %d lệnh mở nhanh' % len(parse_cmds(txt)), 'ok')
+                eng.peer.post(eng.hello())
+        toast('Đã lưu %d lệnh mở và %d chương trình cho phép đóng' % (len(parse_cmds(txt)), len(parse_apps(atxt))), 'ok')
 
     def start_engine():
         if not pw.get().strip():
@@ -3460,6 +3657,7 @@ def main():
         else:
             eng = Agent(host.get().strip(), pw.get(), log, status, cfg.get('host_last', ''))
             eng.cmds = parse_cmds(cfg.get('cmds_text', cmds_text))
+            eng.apps = parse_apps(cfg.get('apps_text', DEFAULT_APPS))
             eng.on_note = on_note
 
             def remember(ip):
@@ -3584,6 +3782,53 @@ def main():
                 return
         note_var.set('')
 
+    def cast_screen(everyone):
+        eng = state['engine']
+        if not isinstance(eng, Controller):
+            return
+        tg = target()
+        infos = list(eng.peers) if everyone else ([tg[1]] if tg and tg[0] == 'lap' else [])
+        if not infos:
+            toast('Hãy chọn một máy PC ở Trang chủ, hoặc bấm "Chiếu cho tất cả PC"', 'warn')
+            return
+        n = eng.cast_start(infos)
+        toast('Đang chiếu màn hình máy chính cho %d máy PC' % n if n else 'Chưa có máy PC nào để chiếu',
+              'ok' if n else 'warn')
+
+    def cast_stop():
+        eng = state['engine']
+        if isinstance(eng, Controller):
+            eng.cast_stop()
+            toast('Đã dừng chiếu màn hình', 'info')
+
+    def bulk_url():
+        eng = state['engine']
+        u = url_var.get().strip()
+        if not isinstance(eng, Controller):
+            return
+        if not re.match(r'^https?://[^\s]+$', u):
+            toast('Hãy gõ địa chỉ web bắt đầu bằng http:// hoặc https://', 'warn')
+            return
+        n = eng.open_url_all(u)
+        toast('Đã yêu cầu %d máy PC mở trang web' % n, 'ok' if n else 'warn')
+
+    def bulk_open(label):
+        eng = state['engine']
+        if isinstance(eng, Controller):
+            n = eng.run_label_all(label)
+            toast('Đã yêu cầu %d máy PC mở "%s"' % (n, label), 'ok' if n else 'warn')
+
+    def bulk_close(label):
+        eng = state['engine']
+        if not isinstance(eng, Controller):
+            return
+        force = force_var.get()
+        if not messagebox.askyesno(APP, 'Đóng "%s" trên TẤT CẢ máy PC?%s' % (
+                label, '\n\nÉP ĐÓNG: bài chưa lưu sẽ mất.' if force else '\n\nChương trình sẽ được yêu cầu đóng bình thường (hỏi lưu nếu cần).')):
+            return
+        n = eng.close_app_all(label, force)
+        toast('Đã yêu cầu %d máy PC đóng "%s"' % (n, label), 'ok' if n else 'warn')
+
     def media(action):
         tg = target()
         eng = state['engine']
@@ -3694,7 +3939,53 @@ def main():
         set_btn('b_view', text='Đóng xem màn hình', icon='✖')
         eng.request_view(info, True)
 
+    def close_cast():
+        if cast['win']:
+            try:
+                cast['win'].destroy()
+            except Exception:
+                pass
+        cast['win'] = cast['lbl'] = cast['img'] = None
+
+    def dismiss_cast(e=None):
+        cast['dismissed'] = cast['gen']
+        close_cast()
+
+    def open_cast():
+        win = tk.Toplevel(root)
+        win.configure(bg='black')
+        try:
+            win.attributes('-fullscreen', True)
+            win.attributes('-topmost', True)
+        except Exception:
+            pass
+        lbl_ = tk.Label(win, bg='black', fg='#94a3b8', font=t.f_big, text='Đang chờ màn hình của máy chính...\n(Bấm Esc để tạm ẩn)')
+        lbl_.pack(fill='both', expand=True)
+        win.bind('<Escape>', dismiss_cast)
+        win.protocol('WM_DELETE_WINDOW', dismiss_cast)
+        win.focus_force()
+        cast['win'], cast['lbl'] = win, lbl_
+
+    def poll_cast():
+        eng = state['engine']
+        on = isinstance(eng, Agent) and eng.cast_on and eng.peer is not None
+        if on:
+            if eng.cast_gen != cast['dismissed'] and not cast['win']:
+                cast['gen'] = eng.cast_gen
+                open_cast()
+            fr = eng.take_cast()
+            if fr and cast['win']:
+                try:
+                    img = tk.PhotoImage(data=fr[2])
+                    cast['lbl'].configure(image=img, text='')
+                    cast['img'] = img
+                except Exception:
+                    pass
+        elif cast['win']:
+            close_cast()
+
     def poll_view():
+        poll_cast()
         eng = state['engine']
         if view['win'] and isinstance(eng, Controller):
             fr = eng.take_frame()
@@ -3983,6 +4274,31 @@ def main():
         W['b_note'].pack(side='left', padx=(0, 8))
         W['b_note_all'] = BigButton(r, t, 'Gửi tất cả PC', lambda: send_note(True), icon='📢', kind='accent', width=t.px(220))
         W['b_note_all'].pack(side='left')
+        cc = card(f, 'Chiếu màn hình máy chính lên máy PC', 'Học sinh thấy màn hình của bạn toàn màn hình trên máy PC. Máy PC bấm Esc để tạm ẩn.')
+        rc_ = tk.Frame(cc.body, bg=t.SURFACE)
+        rc_.pack(fill='x', pady=(6, 0))
+        W['b_cast_sel'] = BigButton(rc_, t, 'Chiếu cho PC đang chọn', lambda: cast_screen(False), icon='📺', kind='accent', width=t.px(290))
+        W['b_cast_all'] = BigButton(rc_, t, 'Chiếu cho tất cả PC', lambda: cast_screen(True), icon='📡', kind='primary', width=t.px(270))
+        W['b_cast_stop'] = BigButton(rc_, t, 'Dừng chiếu', cast_stop, icon='■', kind='err', width=t.px(170))
+        for b in (W['b_cast_sel'], W['b_cast_all'], W['b_cast_stop']):
+            b.pack(side='left', padx=(0, 8))
+        cb = card(f, 'Mở và đóng chương trình hàng loạt (tất cả PC)',
+                  'Máy PC chỉ mở và đóng được những mục do chính máy PC đó khai báo trong Cài đặt, nên an toàn.')
+        ur_ = tk.Frame(cb.body, bg=t.SURFACE)
+        ur_.pack(fill='x', pady=(6, 6))
+        lbl(ur_, 'Trang web:').pack(side='left')
+        eu = entry(ur_, url_var, width=44)
+        eu.pack(side='left', padx=8, ipady=4)
+        W['b_url_all'] = BigButton(ur_, t, 'Mở trên tất cả PC', bulk_url, icon='🌐', width=t.px(230))
+        W['b_url_all'].pack(side='left')
+        lbl(cb.body, 'Mở chương trình (nút có cùng tên trên các máy PC):', bold=True).pack(fill='x', pady=(6, 2))
+        W['bulk_open'] = tk.Frame(cb.body, bg=t.SURFACE)
+        W['bulk_open'].pack(fill='x')
+        lbl(cb.body, 'Đóng chương trình:', bold=True).pack(fill='x', pady=(10, 2))
+        W['bulk_close'] = tk.Frame(cb.body, bg=t.SURFACE)
+        W['bulk_close'].pack(fill='x')
+        check(cb.body, 'Ép đóng ngay (bài chưa lưu sẽ mất)', force_var).pack(fill='x', pady=(8, 0))
+        W['bulk_sig'] = None
         c2 = card(f, 'Âm lượng và nhạc trên PC đang chọn')
         r2 = tk.Frame(c2.body, bg=t.SURFACE)
         r2.pack(fill='x', pady=(6, 0))
@@ -4078,6 +4394,11 @@ def main():
                                 insertbackground=t.TEXT, wrap='none')
         W['cmds_box'].insert('1.0', cfg.get('cmds_text', cmds_text))
         W['cmds_box'].pack(fill='x', pady=(6, 6))
+        lbl(c2.body, 'Chương trình cho phép máy chính ĐÓNG từ xa. Mỗi dòng: Tên nút | tên1.exe, tên2.exe', muted=True).pack(fill='x', pady=(4, 0))
+        W['apps_box'] = tk.Text(c2.body, height=4, font=t.f_norm, relief='solid', bd=1, bg=t.SURFACE2, fg=t.TEXT,
+                                insertbackground=t.TEXT, wrap='none')
+        W['apps_box'].insert('1.0', cfg.get('apps_text', DEFAULT_APPS))
+        W['apps_box'].pack(fill='x', pady=(4, 6))
         BigButton(c2.body, t, 'Lưu danh sách', save_cmds, icon='💾', width=t.px(190)).pack(anchor='w')
         c3 = card(f, 'Khởi động và cập nhật')
         check(c3.body, 'Tự chạy cùng Windows (thu nhỏ xuống khay và tự kết nối)', startup, lambda: set_startup(startup.get())).pack(fill='x')

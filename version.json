@@ -1,7 +1,7 @@
 {
-  "version": "3.4.2",
+  "version": "3.5.0",
   "file": "iconnect.py",
-  "sha256": "f8deee0be96331a3c2bbdf6ccd15aa10307f2d41b17908cef2a388f6175b3c8e",
-  "sig": "a40cfab80f34f3f6f598ce3260b9ce3268267a386b88aee2e4c4bbd5303f1d8cb778b6e08fb7c03171185285921196c1ff1858d38eab0b67e2371fc9b1c6d000",
-  "notes": "iConnect 3.4.2 - sua dia chi cap nhat 404, mac dinh GitHub"
+  "sha256": "c4528374011937ba80a5ad0054329c0cc75a11e8a6ed1b8b43efa4fc3dc35253",
+  "sig": "e18a8c3470d8a493b1343ff888c79f356baaa226e70e1259ed763b63f605e5c8d325cfd450da6cccb191f59aff6cb53ac5fadfac538a0efd3f2292964225ce0e",
+  "notes": "iConnect 3.5.0 - chieu man hinh may chinh, mo/dong chuong trinh hang loat"
 }
