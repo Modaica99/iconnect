@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.5.0'
+APP_VERSION = '3.5.1'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -3337,6 +3337,14 @@ def main():
     keep_awake = tk.BooleanVar(value=cfg.get('keep_awake', True))
     hist_on = tk.BooleanVar(value=cfg.get('hist_on', True))
     cmds_text = cfg.get('cmds_text', 'Mở trình duyệt | https://www.google.com\nThư mục Tài liệu | %USERPROFILE%\\Documents')
+    if not cfg.get('startup_init'):
+        # lần đầu: bật tự chạy cùng Windows để máy luôn sẵn sàng sau khi khởi động lại
+        cfg['startup_init'] = True
+        try:
+            set_startup(True)
+        except Exception:
+            pass
+        save_cfg(cfg)
     startup = tk.BooleanVar(value=get_startup())
     autostart = tk.BooleanVar(value=cfg.get('autostart', True))
     auto_upd = tk.BooleanVar(value=cfg.get('auto_update', True))
