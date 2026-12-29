@@ -1,7 +1,7 @@
 {
-  "version": "3.5.6",
+  "version": "3.5.7",
   "file": "iconnect.py",
-  "sha256": "755fe6131d4f92219a3dc9bed1e782369776aa706638a9bf7d2d642fdc0f9f3e",
-  "sig": "4ea3da27c7799f24162126d237cc3241036be5f41824b2f643eaaa50f82c3249eb3175048a8e7e3a9051f821b0a236cbd635f1c88bec54cd09723ba736545205",
-  "notes": "iConnect 3.5.6 - chi mo mot ban, bam dup hien cua so cu"
+  "sha256": "b7f24b596acf12a637b3a0f03c9d1f6f7685ba26b1bb7b499eb5549f04985b28",
+  "sig": "9ea70a6a03e9f09794a090b6d69fb3555dc0954a03d9490d43564c4e703ce741a2e9fbd29e6a8c9f7b985c92924445869a108387f10b403c6510472f2be6b908",
+  "notes": "iConnect 3.5.7 - sua loi khong kiem tra duoc ban moi (base_library.zip)"
 }

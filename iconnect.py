@@ -29,9 +29,18 @@ import re
 import zlib
 import subprocess
 import urllib.request
+import urllib.error
+# Nạp sẵn các mô-đun hay bị nạp "lười" (tên máy, https) để lỡ thư mục tạm _MEI của bản exe bị xóa giữa chừng
+# thì kiểm tra cập nhật / kết nối vẫn không lỗi.
+for _m in ('encodings.idna', 'encodings.ascii', 'encodings.latin_1', 'encodings.cp1252', 'encodings.utf_8_sig',
+           'ssl', 'http.client', 'email.parser', 'json.decoder', 'zipfile'):
+    try:
+        __import__(_m)
+    except Exception:
+        pass
 
 APP = 'iConnect'
-APP_VERSION = '3.5.6'
+APP_VERSION = '3.5.7'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
