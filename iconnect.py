@@ -31,7 +31,7 @@ import subprocess
 import urllib.request
 
 APP = 'iConnect'
-APP_VERSION = '3.5.5'
+APP_VERSION = '3.5.6'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -3593,12 +3593,57 @@ def parse_apps(text):
 DEFAULT_APPS = 'Trình duyệt web | chrome.exe, msedge.exe, firefox.exe\nScratch | Scratch 3.exe, scratch.exe\nNotepad | notepad.exe'
 
 
+_INSTANCE = {}
+
+
+def single_instance():
+    """True nếu đây là bản duy nhất đang chạy. Nếu iConnect đã chạy (kể cả đang ẩn dưới khay) thì báo nó hiện cửa sổ
+    ra rồi trả về False để bản này thoát, không mở thêm."""
+    try:
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CreateEventW.restype = ctypes.c_void_p
+        k32.SetEvent.argtypes = [ctypes.c_void_p]
+    except Exception:
+        return True
+    quiet = '--auto' in sys.argv or '--updated' in sys.argv
+    for attempt in range(40 if quiet else 1):     # sau khi tự cập nhật/khởi động lại: chờ bản cũ thoát hẳn
+        h = k32.CreateMutexW(None, False, 'Local\\iConnect_SingleInstance_v3')
+        if h and ctypes.get_last_error() != 183:     # 183 = ERROR_ALREADY_EXISTS
+            _INSTANCE['mutex'] = h
+            return True
+        if h:
+            k32.CloseHandle.argtypes = [ctypes.c_void_p]
+            k32.CloseHandle(h)
+        time.sleep(0.25)
+    if '--auto' not in sys.argv:
+        ev = k32.CreateEventW(None, False, False, 'Local\\iConnect_ShowEvent_v3')
+        if ev:
+            k32.SetEvent(ev)
+    return False
+
+
+def _show_event_thread(state, ui_q):
+    try:
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.CreateEventW.restype = ctypes.c_void_p
+        k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        ev = k32.CreateEventW(None, False, False, 'Local\\iConnect_ShowEvent_v3')
+        while not state['quit']:
+            if k32.WaitForSingleObject(ev, 1000) == 0:
+                ui_q.put(('cmd', 'open'))
+    except Exception:
+        pass
+
+
 def main():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     from collections import deque
 
     auto = '--auto' in sys.argv
+    if IS_WIN and not single_instance():
+        return
     if IS_WIN:
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -3634,6 +3679,8 @@ def main():
     state = {'engine': None, 'tray': None, 'lv': 'idle', 'dnd': None, 'upd': None, 'quit': False,
              'msg': 'Chưa chạy', 'page': 'home', 'seq': 0}
     updated = '--updated' in sys.argv
+    if IS_WIN:
+        threading.Thread(target=_show_event_thread, args=(state, ui_q), daemon=True).start()
     upd_evt = threading.Event()
     hist = deque(maxlen=30)       # lịch sử clipboard (chữ)
     W = {}                        # các widget của giao diện hiện tại (dựng lại khi đổi sáng/tối)
