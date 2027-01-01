@@ -40,7 +40,7 @@ for _m in ('encodings.idna', 'encodings.ascii', 'encodings.latin_1', 'encodings.
         pass
 
 APP = 'iConnect'
-APP_VERSION = '3.5.10'
+APP_VERSION = '3.5.11'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -3837,6 +3837,7 @@ def _main_impl():
     pause_fs = tk.BooleanVar(value=cfg.get('pause_fs', True))
     keep_awake = tk.BooleanVar(value=cfg.get('keep_awake', True))
     rev_on = tk.BooleanVar(value=cfg.get('rev_on', True))
+    soft_on = tk.BooleanVar(value=cfg.get('soft_cursor', False))
     hist_on = tk.BooleanVar(value=cfg.get('hist_on', True))
     cmds_text = cfg.get('cmds_text', 'Mở trình duyệt | https://www.google.com\nThư mục Tài liệu | %USERPROFILE%\\Documents')
     if not cfg.get('startup_init'):
@@ -3871,7 +3872,7 @@ def _main_impl():
     def save_opts(*a):
         try:
             cfg.update(corner=int(corner.get()), delay=int(delay.get()), pause_fs=pause_fs.get(),
-                       keep_awake=keep_awake.get(), rev_on=rev_on.get(), hist_on=hist_on.get(), edge=edge.get(), side=side.get())
+                       keep_awake=keep_awake.get(), rev_on=rev_on.get(), soft_cursor=soft_on.get(), hist_on=hist_on.get(), edge=edge.get(), side=side.get())
         except Exception:
             return
         save_cfg(cfg)
@@ -3902,7 +3903,7 @@ def _main_impl():
     state['sync_pick'] = sync_pick
     target_var.trace_add('write', sync_pick)
 
-    for v in (corner, delay, pause_fs, keep_awake, rev_on, hist_on, edge):
+    for v in (corner, delay, pause_fs, keep_awake, rev_on, soft_on, hist_on, edge):
         v.trace_add('write', save_opts)
 
     # ================= các hàm logic =================
@@ -5053,6 +5054,7 @@ def _main_impl():
         lbl(lopts, 'Địa chỉ IP máy chính (để TRỐNG = tự động tìm trong mạng)').pack(fill='x', pady=(10, 0))
         entry(lopts, host, width=28).pack(anchor='w', pady=(4, 0), ipady=4)
         check(lopts, 'Giữ máy không tắt màn hình, không ngủ khi đang kết nối', keep_awake).pack(fill='x', pady=(8, 0))
+        check(lopts, 'Luôn vẽ thêm con trỏ chuột khi máy này được điều khiển (bật nếu không thấy con trỏ)', soft_on).pack(fill='x', pady=(4, 0))
         check(lopts, 'Cho phép chuột/bàn phím cắm vào máy này điều khiển cả máy chính (đưa chuột chạm mép quay về máy chính; Ctrl+Alt+F12 để về)', rev_on).pack(fill='x', pady=(4, 0))
         c2 = card(f, 'Lệnh mở nhanh (dành cho máy PC được điều khiển)',
                   'Mỗi dòng: Tên nút | đường dẫn hoặc địa chỉ web. Máy chính chỉ chọn được các dòng này, không gõ lệnh tùy ý.')
@@ -5211,6 +5213,80 @@ def _main_impl():
             pass
         root.after(100, pump)
 
+    # --- con trỏ giả: máy không cắm chuột thì Windows ẩn con trỏ, nên vẽ thêm một con trỏ nổi theo vị trí thật ---
+    soft = {'win': None, 'cv': None, 'vis': False, 'ok': True, 'last': None}
+
+    def soft_cursor_needed(eng):
+        if not (IS_WIN and isinstance(eng, Agent) and (eng.active or eng.share_on)):
+            return False
+        if cfg.get('soft_cursor', False):
+            return True
+        try:
+            if user32.GetSystemMetrics(19) == 0:           # SM_MOUSEPRESENT: không có chuột
+                return True
+
+            class CURSORINFO(ctypes.Structure):
+                _fields_ = [('cbSize', wintypes.DWORD), ('flags', wintypes.DWORD), ('hCursor', VP), ('pt', POINT)]
+            ci = CURSORINFO()
+            ci.cbSize = ctypes.sizeof(CURSORINFO)
+            if user32.GetCursorInfo(ctypes.byref(ci)) and not (ci.flags & 1):    # con trỏ đang bị ẩn
+                return True
+        except Exception:
+            pass
+        return False
+
+    def soft_cursor_make():
+        w = tk.Toplevel(root)
+        w.overrideredirect(True)
+        w.configure(bg='#010101')
+        try:
+            w.attributes('-topmost', True)
+            w.attributes('-transparentcolor', '#010101')
+        except Exception:
+            pass
+        cv = tk.Canvas(w, width=22, height=30, bg='#010101', highlightthickness=0, bd=0)
+        cv.pack()
+        cv.create_polygon(1, 1, 1, 22, 6, 17, 10, 27, 14, 25, 10, 16, 17, 16, fill='white', outline='black', width=2)
+        w.geometry('22x30+0+0')
+        w.update_idletasks()
+        try:      # cho chuột "xuyên qua" cửa sổ này, không giành tiêu điểm
+            user32.GetParent.restype = VP
+            user32.GetParent.argtypes = [VP]
+            user32.GetWindowLongW.restype = ctypes.c_long
+            user32.GetWindowLongW.argtypes = [VP, ctypes.c_int]
+            user32.SetWindowLongW.restype = ctypes.c_long
+            user32.SetWindowLongW.argtypes = [VP, ctypes.c_int, ctypes.c_long]
+            hw = user32.GetParent(w.winfo_id()) or w.winfo_id()
+            ex = user32.GetWindowLongW(hw, -20)
+            user32.SetWindowLongW(hw, -20, ex | 0x80000 | 0x20 | 0x08000000 | 0x80)
+        except Exception:
+            pass
+        soft['win'], soft['cv'] = w, cv
+
+    def soft_cursor_tick():
+        try:
+            eng = state['engine']
+            need = soft['ok'] and soft_cursor_needed(eng)
+            if need:
+                if not soft['win']:
+                    soft_cursor_make()
+                x, y = cursor_pos()
+                if soft['last'] != (x, y) or not soft['vis']:
+                    soft['win'].geometry('+%d+%d' % (x, y))
+                    soft['last'] = (x, y)
+                if not soft['vis']:
+                    soft['win'].deiconify()
+                    soft['win'].attributes('-topmost', True)
+                    soft['vis'] = True
+                soft['win'].lift()
+            elif soft['vis']:
+                soft['win'].withdraw()
+                soft['vis'] = False
+        except Exception:
+            soft['ok'] = False
+        if not state['quit']:
+            root.after(16 if soft['vis'] else 120, soft_cursor_tick)
+
     def tick():
         refresh_ui()
         sync_pick()
@@ -5237,6 +5313,8 @@ def _main_impl():
     pump()
     tick()
     poll_view()
+    if IS_WIN:
+        root.after(500, soft_cursor_tick)
     log('File nhận được lưu tại: %s' % RECV_DIR)
     state['tray'] = Tray('iConnect', on_tray, ensure_icon_file())
     threading.Thread(target=update_worker, daemon=True).start()
