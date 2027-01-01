@@ -1,7 +1,7 @@
 {
-  "version": "3.5.11",
+  "version": "3.5.12",
   "file": "iconnect.py",
-  "sha256": "967c6a7cd7baba40a8a10c5abcb3a361bbfdbbe0734a17aa516cb32004149224",
-  "sig": "b2b2326bf5f03382bc7dc6ab1868340e60b376ad5547218c4799186032b6428998bf9549f7cdc42d590f5d581676b471c51f6aa5480eea5ce707bd13a977930f",
-  "notes": "iConnect 3.5.11 - ve con tro gia khi may duoc dieu khien khong cam chuot"
+  "sha256": "41b9e1869fef5f95f0e870580ef6e8c414f3f893f19afdbdc006f71bb2443718",
+  "sig": "06ed038bc6c57e53e88ec39a439bc957326942bfe14755aaa5e7c1dd18cb77a3407bba012dc4c1da99bbe18523087af5f14341d631dbf4b769217b0c3b020c08",
+  "notes": "iConnect 3.5.12 - ve con tro gia ca tren may chinh khi bi PC dieu khien nguoc"
 }

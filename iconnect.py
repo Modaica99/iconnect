@@ -40,7 +40,7 @@ for _m in ('encodings.idna', 'encodings.ascii', 'encodings.latin_1', 'encodings.
         pass
 
 APP = 'iConnect'
-APP_VERSION = '3.5.11'
+APP_VERSION = '3.5.12'
 UPDATE_PUBKEY = bytes.fromhex('6c49d62ee67f741b7e823a9ce87ef48fa9e0a13ac3b05bc969174a1926621920')
 PORT = 52525
 DISC_PORT = 52526
@@ -5217,7 +5217,16 @@ def _main_impl():
     soft = {'win': None, 'cv': None, 'vis': False, 'ok': True, 'last': None}
 
     def soft_cursor_needed(eng):
-        if not (IS_WIN and isinstance(eng, Agent) and (eng.active or eng.share_on)):
+        if not IS_WIN:
+            return False
+        # Máy PC: đang được máy chính điều khiển / xem. Máy chính: đang bị máy PC điều khiển ngược.
+        if isinstance(eng, Agent):
+            if not (eng.active or eng.share_on):
+                return False
+        elif isinstance(eng, Controller):
+            if not eng.rev_info:
+                return False
+        else:
             return False
         if cfg.get('soft_cursor', False):
             return True
